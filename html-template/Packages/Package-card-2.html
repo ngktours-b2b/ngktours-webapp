@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultimate Luxury Travel Package Card with Slider</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        body {
+            background-color: #f1f5f9;
+            padding: 30px 16px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .package-card-pro {
+            background: #ffffff;
+            width: 100%;
+            max-width: 420px;
+            border-radius: 20px;
+            box-shadow: 0 12px 36px rgba(15, 23, 42, 0.08);
+            border: 1px solid #e2e8f0;
+            overflow: hidden;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .package-card-pro:hover {
+            box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+            transform: translateY(-3px);
+        }
+
+        /* Hero Image Slider Section */
+        .package-hero {
+            position: relative;
+            height: 230px;
+            width: 100%;
+            overflow: hidden;
+            background: #0f172a;
+        }
+
+        .slider-track {
+            display: flex;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.4s ease-in-out;
+        }
+
+        .slide {
+            min-width: 100%;
+            height: 100%;
+            flex-shrink: 0;
+        }
+
+        .slide img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* Slider Navigation Arrows */
+        .slider-arrow {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(15, 23, 42, 0.6);
+            color: #ffffff;
+            border: none;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            transition: background 0.2s;
+            z-index: 5;
+            opacity: 0;
+        }
+
+        .package-hero:hover .slider-arrow {
+            opacity: 1;
+        }
+
+        .slider-arrow:hover {
+            background: rgba(15, 23, 42, 0.85);
+        }
+
+        .slider-prev {
+            left: 10px;
+        }
+
+        .slider-next {
+            right: 10px;
+        }
+
+        /* Overlays on Hero */
+        .hero-overlay-top {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            z-index: 4;
+        }
+
+        .badge-bestseller {
+            background: #2563eb;
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 5px 12px;
+            border-radius: 20px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+            pointer-events: auto;
+        }
+
+        .badge-rating {
+            background: rgba(15, 23, 42, 0.75);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 20px;
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            pointer-events: auto;
+        }
+
+        .badge-rating i {
+            color: #f59e0b;
+        }
+
+        .hero-overlay-bottom {
+            position: absolute;
+            bottom: 12px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 4;
+            pointer-events: none;
+        }
+
+        .duration-tag {
+            background: rgba(15, 23, 42, 0.85);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 5px 12px;
+            border-radius: 8px;
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            pointer-events: auto;
+        }
+
+        .carousel-dots {
+            display: flex;
+            gap: 5px;
+            pointer-events: auto;
+        }
+
+        .dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.5);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .dot.active {
+            width: 18px;
+            border-radius: 4px;
+            background: #ffffff;
+        }
+
+        /* Body Content */
+        .package-body {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            flex: 1;
+        }
+
+        .package-location {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .country-flag {
+            width: 16px;
+            height: 12px;
+            object-fit: cover;
+            border-radius: 2px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .package-title {
+            font-size: 19px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.35;
+        }
+
+        /* Core Features Grid */
+        .features-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            font-size: 12px;
+            color: #475569;
+            font-weight: 500;
+        }
+
+        .feature-item-pro {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .feature-item-pro i {
+            color: #2563eb;
+            font-size: 11px;
+        }
+
+        /* Highlights Chips */
+        .highlights-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .highlight-chip-pro {
+            background: #f1f5f9;
+            color: #334155;
+            font-size: 11px;
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .highlight-chip-pro i {
+            color: #059669;
+            font-size: 10px;
+        }
+
+        /* Accordion Section */
+        .accordion-wrapper {
+            border-top: 1px dashed #e2e8f0;
+            padding-top: 12px;
+        }
+
+        .accordion-btn {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            color: #2563eb;
+            user-select: none;
+        }
+
+        .accordion-body-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease, padding 0.3s ease;
+            font-size: 11px;
+            color: #475569;
+            background: #f8fafc;
+            border-radius: 8px;
+            padding: 0 10px;
+        }
+
+        .accordion-body-content.open {
+            max-height: 130px;
+            padding: 10px;
+            margin-top: 8px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .accordion-body-content ul {
+            padding-left: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        /* Card Footer & Dual Split Action */
+        .package-footer-pro {
+            border-top: 1px solid #edf2f7;
+            padding: 16px 20px;
+            background: #fafafa;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .total-preview-block {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .total-lbl {
+            font-size: 10px;
+            color: #64748b;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .total-val {
+            font-size: 17px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        /* Dual Split Action Button Group */
+        .split-btn-group {
+            display: flex;
+            align-items: center;
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            border-radius: 10px;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+            overflow: hidden;
+            transition: all 0.2s ease;
+        }
+
+        .split-btn-group:hover {
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+        }
+
+        .btn-view-part {
+            background: transparent;
+            color: #ffffff;
+            border: none;
+            padding: 11px 16px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border-right: 1px solid rgba(255, 255, 255, 0.2);
+            transition: background 0.2s;
+            white-space: nowrap;
+        }
+
+        .btn-view-part:hover {
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        .dropdown-action-wrapper {
+            position: relative;
+        }
+
+        .btn-dropdown-toggle {
+            background: transparent;
+            color: #ffffff;
+            border: none;
+            padding: 11px 14px;
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.2s;
+        }
+
+        .btn-dropdown-toggle:hover {
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        /* Dropdown Menu Popup */
+        .dropdown-menu-custom {
+            position: absolute;
+            bottom: 100%;
+            right: 0;
+            margin-bottom: 8px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+            width: 150px;
+            display: none;
+            flex-direction: column;
+            z-index: 10;
+            overflow: hidden;
+        }
+
+        .dropdown-menu-custom.show {
+            display: flex;
+        }
+
+        .dropdown-item {
+            background: transparent;
+            border: none;
+            padding: 10px 14px;
+            text-align: left;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.15s, color 0.15s;
+        }
+
+        .dropdown-item i {
+            color: #2563eb;
+            font-size: 11px;
+        }
+
+        .dropdown-item:hover {
+            background: #eff6ff;
+            color: #2563eb;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="package-card-pro">
+        <!-- Hero Section with Image Slider Carousel -->
+        <div class="package-hero">
+            <div class="slider-track" id="sliderTrack">
+                <div class="slide">
+                    <img src="https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=600&q=80" alt="Dubai City View">
+                </div>
+                <div class="slide">
+                    <img src="https://images.unsplash.com/photo-1580674684081-7617fbf3d745?auto=format&fit=crop&w=600&q=80" alt="Dubai Desert Safari">
+                </div>
+                <div class="slide">
+                    <img src="https://images.unsplash.com/photo-1546412414-e1885259563a?auto=format&fit=crop&w=600&q=80" alt="Dubai Marina Yacht">
+                </div>
+            </div>
+
+            <!-- Slider Arrows -->
+            <button class="slider-arrow slider-prev" onclick="moveSlide(-1)"><i class="fa-solid fa-chevron-left"></i></button>
+            <button class="slider-arrow slider-next" onclick="moveSlide(1)"><i class="fa-solid fa-chevron-right"></i></button>
+
+            <!-- Top Overlays -->
+            <div class="hero-overlay-top">
+                <span class="badge-bestseller">Best Seller</span>
+                <span class="badge-rating"><i class="fa-solid fa-star"></i> 4.9 (142)</span>
+            </div>
+
+            <!-- Bottom Overlays -->
+            <div class="hero-overlay-bottom">
+                <div class="duration-tag">
+                    <i class="fa-regular fa-clock"></i> 5 Days / 4 Nights
+                </div>
+                <div class="carousel-dots" id="carouselDots">
+                    <span class="dot active" onclick="currentSlide(0)"></span>
+                    <span class="dot" onclick="currentSlide(1)"></span>
+                    <span class="dot" onclick="currentSlide(2)"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Body -->
+        <div class="package-body">
+            <!-- Country & Flag Integration -->
+            <div class="package-location">
+                <img src="https://flagcdn.com/w40/ae.png" alt="UAE Flag" class="country-flag">
+                <span>United Arab Emirates</span>
+            </div>
+
+            <h2 class="package-title">Ultimate Dubai Desert & Luxury City Explorer</h2>
+
+            <!-- Features Grid -->
+            <div class="features-grid">
+                <div class="feature-item-pro"><i class="fa-solid fa-hotel"></i> 5-Star Hotel</div>
+                <div class="feature-item-pro"><i class="fa-solid fa-car"></i> Airport Transfer</div>
+                <div class="feature-item-pro"><i class="fa-solid fa-utensils"></i> Daily Breakfast</div>
+                <div class="feature-item-pro"><i class="fa-solid fa-map-location-dot"></i> Guided Tours</div>
+            </div>
+
+            <!-- Highlights Chips -->
+            <div class="highlights-row">
+                <span class="highlight-chip-pro"><i class="fa-solid fa-check"></i> Burj Khalifa VIP</span>
+                <span class="highlight-chip-pro"><i class="fa-solid fa-check"></i> Desert Safari BBQ</span>
+                <span class="highlight-chip-pro"><i class="fa-solid fa-check"></i> Marina Yacht</span>
+            </div>
+
+            <!-- Itinerary Accordion -->
+            <div class="accordion-wrapper">
+                <div class="accordion-btn" onclick="togglePkgAccordion()">
+                    <span><i class="fa-solid fa-list-check"></i> View day-by-day itinerary summary</span>
+                    <i class="fa-solid fa-chevron-down" id="pkgChevron"></i>
+                </div>
+                <div class="accordion-body-content" id="pkgAccordion">
+                    <ul>
+                        <li><strong>Day 1:</strong> Airport VIP Pickup & Hotel Check-in</li>
+                        <li><strong>Day 2:</strong> City Tour & Burj Khalifa At The Top</li>
+                        <li><strong>Day 3:</strong> Premium Desert Safari & Dune Buggy</li>
+                        <li><strong>Day 4:</strong> Dubai Marina Luxury Yacht Dinner Cruise</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer Pricing & Dual Split Action CTA -->
+        <div class="package-footer-pro">
+            <div class="total-preview-block">
+                <span class="total-lbl">Starting From</span>
+                <span class="total-val">USD 899.00</span>
+            </div>
+
+            <!-- Dual Split Action Button -->
+            <div class="split-btn-group">
+                <button class="btn-view-part" onclick="alert('Viewing package details...')">View</button>
+                <div class="dropdown-action-wrapper">
+                    <button class="btn-dropdown-toggle" onclick="toggleActionDropdown(event)">
+                        <i class="fa-solid fa-chevron-down" id="actionChevron" style="font-size: 10px;"></i>
+                    </button>
+                    <!-- Dropdown Menu -->
+                    <div class="dropdown-menu-custom" id="actionDropdown">
+                        <button class="dropdown-item" onclick="alert('Proceeding to Book Now...')">
+                            <i class="fa-solid fa-bolt"></i> Book Now
+                        </button>
+                        <button class="dropdown-item" onclick="alert('Added package to cart!')">
+                            <i class="fa-solid fa-cart-shopping"></i> Add to Cart
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Image Slider Logic
+        let currentSlideIndex = 0;
+        const totalSlides = 3;
+
+        function updateSlider() {
+            const track = document.getElementById('sliderTrack');
+            const dots = document.querySelectorAll('.dot');
+            track.style.transform = `translateX(-${currentSlideIndex * 100}%)`;
+            
+            dots.forEach((dot, index) => {
+                dot.classList.toggle('active', index === currentSlideIndex);
+            });
+        }
+
+        function moveSlide(direction) {
+            currentSlideIndex = (currentSlideIndex + direction + totalSlides) % totalSlides;
+            updateSlider();
+        }
+
+        function currentSlide(index) {
+            currentSlideIndex = index;
+            updateSlider();
+        }
+
+        // Itinerary Accordion Logic
+        function togglePkgAccordion() {
+            const content = document.getElementById('pkgAccordion');
+            const icon = document.getElementById('pkgChevron');
+            content.classList.toggle('open');
+            icon.style.transform = content.classList.contains('open') ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+
+        // Dropdown Menu Logic
+        function toggleActionDropdown(event) {
+            event.stopPropagation();
+            const dropdown = document.getElementById('actionDropdown');
+            dropdown.classList.toggle('show');
+        }
+
+        window.addEventListener('click', function() {
+            const dropdown = document.getElementById('actionDropdown');
+            if (dropdown.classList.contains('show')) {
+                dropdown.classList.remove('show');
+            }
+        });
+    </script>
+</body>
+</html>

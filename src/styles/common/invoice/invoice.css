@@ -1,0 +1,494 @@
+/* Shared category invoice page layout & print styles */
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) {
+  background: #f6f7f9;
+  padding: 0.75rem 0 3rem;
+  min-height: 60vh;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-bottom: 1rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-crumb a {
+  color: #2563eb;
+  text-decoration: none;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-main {
+    grid-column: span 2;
+  }
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 24px;
+  overflow: hidden;
+  margin-bottom: 0.75rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-card-pad {
+  padding: 1.25rem 1.35rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-top-left {
+  display: flex;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 1rem;
+  background: #eff6ff;
+  color: #2563eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-top h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #b45309;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-top .meta {
+  margin-top: 0.45rem;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.1rem;
+  margin-top: 0.85rem;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-contact span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-deadline {
+  margin-top: 0.85rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  border: 1px solid #fef08a;
+  background: #fef9c3;
+  color: #854d0e;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-tour {
+  display: flex;
+  gap: 0.85rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-tour img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-tour h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-tour p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+@media (min-width: 1024px) {
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-facts {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-fact {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  font-size: 0.875rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-fact strong {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-fact span {
+  display: block;
+  margin-top: 0.15rem;
+  color: #0f172a;
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-pricing {
+  margin-top: 1rem;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-pricing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: #f8fafc;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-pricing-body {
+  padding: 1rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+@media (min-width: 640px) {
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-pricing-body {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-price-cell .lbl {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9ca3af;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-price-cell .val {
+  margin-top: 2px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-cancel {
+  margin-top: 0.85rem;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.85rem;
+  color: #92400e;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-travelers-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.85rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-primary {
+  border: 1.5px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-primary .name {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-primary .grid {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+@media (min-width: 640px) {
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-primary .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-traveler-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 768px) {
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-traveler-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-traveler {
+  border: 1.5px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #fff;
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-traveler .name {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-traveler .role {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .lead-chip {
+  display: inline-flex;
+  margin-left: 0.35rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 44px;
+  padding: 0 15px;
+  background: #f9fafb;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-body {
+  padding: 1rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.875rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row.unpaid {
+  background: #fefce8;
+  border: 1px solid #fef08a;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row.unpaid .left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #854d0e;
+  font-weight: 500;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row.unpaid .right {
+  color: #a16207;
+  font-weight: 600;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row.pending {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row.pending .left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #9a3412;
+  font-weight: 500;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-status-row.pending .right {
+  color: #c2410c;
+  font-weight: 600;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-lines {
+  margin-top: 0.5rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-lines .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: #475569;
+  margin-bottom: 0.4rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-lines .row.total {
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid #e5e7eb;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-actions {
+  margin-top: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-actions .btn.light {
+  background: #f3f4f6;
+  color: #111827;
+  border: 1px solid #e5e7eb;
+  justify-content: flex-start;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-actions .btn.light:hover:not(:disabled) {
+  background: #e5e7eb;
+}
+
+:is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-note {
+  margin-top: 1rem;
+  font-size: 0.8rem;
+  color: #64748b;
+  text-align: center;
+}
+
+@media print {
+  .site-header,
+  .site-footer,
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-actions,
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-note,
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-crumb {
+    display: none !important;
+  }
+
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) {
+    background: #fff;
+    padding: 0;
+  }
+
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-card,
+  :is(.invoice-page, .tours-invoice, .hotels-invoice, .transfers-invoice) .ti-side-card {
+    box-shadow: none;
+    border: 0;
+  }
+}

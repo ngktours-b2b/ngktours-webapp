@@ -1,0 +1,341 @@
+/* Shared custom date picker — used by tour details + homepage search */
+
+.ui-datepicker {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.ui-datepicker-pop {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(100%, 320px);
+  min-width: 280px;
+  padding: 0.85rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 20px 40px -18px rgba(15, 23, 42, 0.35);
+}
+
+.ui-datepicker-pop.is-end {
+  left: auto;
+  right: 0;
+}
+
+.ui-datepicker-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.ui-datepicker-month {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ui-datepicker-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+
+.ui-datepicker-nav-btn:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.ui-datepicker-week,
+.ui-datepicker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.ui-datepicker-week {
+  margin-bottom: 0.25rem;
+}
+
+.ui-datepicker-week span {
+  text-align: center;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #94a3b8;
+  padding: 0.2rem 0;
+}
+
+.ui-datepicker-day {
+  aspect-ratio: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ui-datepicker-day.is-pad {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ui-datepicker-day:hover:not(:disabled) {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.ui-datepicker-day.is-today:not(.is-selected) {
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+
+.ui-datepicker-day.is-selected {
+  background: #3b82f6;
+  color: #fff;
+}
+
+.ui-datepicker-day.is-in-range {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-radius: 0;
+}
+
+.ui-datepicker-day.is-range-start {
+  border-radius: 8px 0 0 8px;
+}
+
+.ui-datepicker-day.is-range-end {
+  border-radius: 0 8px 8px 0;
+}
+
+.ui-datepicker-day.is-range-start.is-range-end {
+  border-radius: 8px;
+}
+
+.ui-datepicker-day:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+  background: transparent;
+}
+
+.ui-daterange-pop {
+  width: min(100%, 340px);
+  min-width: 300px;
+}
+
+.ui-daterange-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin: 0 0 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.ui-daterange-steps .is-active {
+  color: #1570ef;
+}
+
+.ui-daterange-steps .is-done {
+  color: #334155;
+}
+
+.ui-daterange-search {
+  width: 100%;
+}
+
+.ui-daterange-search-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 400px) {
+  .ui-daterange-search-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.ui-datepicker-trigger-search.is-picking,
+.ui-daterange-seg.is-picking {
+  border-color: #1570ef !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #1570ef 12%, transparent);
+}
+
+.ui-daterange.field-box-split {
+  position: relative;
+}
+
+.ui-daterange.field-box-split .ui-datepicker-pop {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+
+.ui-datepicker-hint {
+  margin: 0.65rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+/* Sidebar / form trigger (tour details) */
+.ui-datepicker-trigger-sidebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  background: #f9fafb;
+  color: #1f2937;
+  font-size: 0.9rem;
+  font-weight: 600;
+  min-height: 46px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ui-datepicker-trigger-sidebar:hover,
+.ui-datepicker-trigger-sidebar[aria-expanded="true"] {
+  border-color: #3b82f6;
+  background: #fff;
+}
+
+.ui-datepicker-trigger-sidebar .is-placeholder {
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+.ui-datepicker-trigger-sidebar .material-symbols-outlined {
+  color: #64748b;
+}
+
+/* Homepage search tab DateField trigger */
+.ui-datepicker-trigger-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 67px;
+  width: 100%;
+  padding-left: 2.75rem;
+  padding-right: 1rem;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid #d8dce3;
+  border-radius: 0.5rem;
+  transition: colors 0.2s;
+  text-align: left;
+}
+
+.ui-datepicker-trigger-search:hover {
+  background: #f2f4f7;
+  border-color: #98a2b3;
+}
+
+.ui-datepicker-trigger-search[aria-expanded="true"] {
+  border-color: #1570ef;
+  background: #fff;
+}
+
+.ui-datepicker-trigger-search .ui-datepicker-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #475467;
+  pointer-events: none;
+}
+
+.ui-datepicker-trigger-search .ui-datepicker-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-datepicker-trigger-search .ui-datepicker-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #667085;
+  line-height: 1;
+  margin-bottom: 0.125rem;
+}
+
+.ui-datepicker-trigger-search .ui-datepicker-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: #344054;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-datepicker-trigger-search .ui-datepicker-value.is-placeholder {
+  color: #98a2b3;
+}
+
+/* Field-box value trigger (tours / stays / cars) */
+.ui-datepicker-trigger-field {
+  display: block;
+  width: 100%;
+  margin-top: -0.125rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  color: #262626;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-datepicker-trigger-field.is-placeholder {
+  font-weight: 400;
+  color: #a3a3a3;
+}
+
+.field-box:has(.ui-datepicker.is-open),
+.field-box-split:has(.ui-datepicker.is-open),
+.field-box-segment:has(.ui-datepicker.is-open),
+.ui-daterange.field-box-split.is-open {
+  overflow: visible;
+  z-index: 40;
+}
+
+.field-box:has(.ui-datepicker.is-open),
+.ui-daterange.field-box-split.is-open {
+  border-color: var(--color-primary);
+}
+
+@media (max-width: 767px) {
+  .ui-datepicker-trigger-search {
+    height: 60px;
+  }
+
+  .ui-datepicker-pop {
+    min-width: 260px;
+  }
+}

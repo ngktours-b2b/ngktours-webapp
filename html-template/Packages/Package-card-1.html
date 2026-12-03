@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultimate Luxury Travel Package Card</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        body {
+            background-color: #f1f5f9;
+            padding: 30px 16px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .package-card-pro {
+            background: #ffffff;
+            width: 100%;
+            max-width: 420px;
+            border-radius: 20px;
+            box-shadow: 0 12px 36px rgba(15, 23, 42, 0.08);
+            border: 1px solid #e2e8f0;
+            overflow: hidden;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .package-card-pro:hover {
+            box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+            transform: translateY(-3px);
+        }
+
+        /* Hero Image Section */
+        .package-hero {
+            position: relative;
+            height: 230px;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        .package-hero img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.6s ease;
+        }
+
+        .package-card-pro:hover .package-hero img {
+            transform: scale(1.06);
+        }
+
+        .hero-overlay-top {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+        }
+
+        .badge-bestseller {
+            background: #2563eb;
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 5px 12px;
+            border-radius: 20px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        }
+
+        .badge-rating {
+            background: rgba(15, 23, 42, 0.75);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 20px;
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .badge-rating i {
+            color: #f59e0b;
+        }
+
+        .hero-overlay-bottom {
+            position: absolute;
+            bottom: 12px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .duration-tag {
+            background: rgba(15, 23, 42, 0.85);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 5px 12px;
+            border-radius: 8px;
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .carousel-dots {
+            display: flex;
+            gap: 5px;
+        }
+
+        .dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .dot.active {
+            width: 18px;
+            border-radius: 4px;
+            background: #ffffff;
+        }
+
+        /* Body Content */
+        .package-body {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            flex: 1;
+        }
+
+        .package-title {
+            font-size: 19px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.35;
+        }
+
+        /* Core Features Grid */
+        .features-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            font-size: 12px;
+            color: #475569;
+            font-weight: 500;
+        }
+
+        .feature-item-pro {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .feature-item-pro i {
+            color: #2563eb;
+            font-size: 11px;
+        }
+
+        /* Highlights Chips */
+        .highlights-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .highlight-chip-pro {
+            background: #f1f5f9;
+            color: #334155;
+            font-size: 11px;
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .highlight-chip-pro i {
+            color: #059669;
+            font-size: 10px;
+        }
+
+        /* Accordion Section */
+        .accordion-wrapper {
+            border-top: 1px dashed #e2e8f0;
+            padding-top: 12px;
+        }
+
+        .accordion-btn {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            color: #2563eb;
+            user-select: none;
+        }
+
+        .accordion-body-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease, padding 0.3s ease;
+            font-size: 11px;
+            color: #475569;
+            background: #f8fafc;
+            border-radius: 8px;
+            padding: 0 10px;
+        }
+
+        .accordion-body-content.open {
+            max-height: 130px;
+            padding: 10px;
+            margin-top: 8px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .accordion-body-content ul {
+            padding-left: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        /* Card Footer & Action (Price moved here) */
+        .package-footer-pro {
+            border-top: 1px solid #edf2f7;
+            padding: 16px 20px;
+            background: #fafafa;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+        }
+
+        .total-preview-block {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .total-lbl {
+            font-size: 10px;
+            color: #64748b;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .total-val {
+            font-size: 18px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .btn-view-package {
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            color: #ffffff;
+            border: none;
+            padding: 11px 24px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .btn-view-package:hover {
+            background: linear-gradient(135deg, #1d4ed8, #1e40af);
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="package-card-pro">
+        <!-- Hero Section with Images & Overlays -->
+        <div class="package-hero">
+            <img src="https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=600&q=80" alt="Dubai Luxury Vacation Package">
+            <div class="hero-overlay-top">
+                <span class="badge-bestseller">Best Seller</span>
+                <span class="badge-rating"><i class="fa-solid fa-star"></i> 4.9 (142)</span>
+            </div>
+            <div class="hero-overlay-bottom">
+                <div class="duration-tag">
+                    <i class="fa-regular fa-clock"></i> 5 Days / 4 Nights
+                </div>
+                <div class="carousel-dots">
+                    <span class="dot active"></span>
+                    <span class="dot"></span>
+                    <span class="dot"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Body -->
+        <div class="package-body">
+            <h2 class="package-title">Ultimate Dubai Desert & Luxury City Explorer</h2>
+
+            <!-- Features Grid -->
+            <div class="features-grid">
+                <div class="feature-item-pro"><i class="fa-solid fa-hotel"></i> 5-Star Hotel</div>
+                <div class="feature-item-pro"><i class="fa-solid fa-car"></i> Airport Transfer</div>
+                <div class="feature-item-pro"><i class="fa-solid fa-utensils"></i> Daily Breakfast</div>
+                <div class="feature-item-pro"><i class="fa-solid fa-map-location-dot"></i> Guided Tours</div>
+            </div>
+
+            <!-- Highlights Chips -->
+            <div class="highlights-row">
+                <span class="highlight-chip-pro"><i class="fa-solid fa-check"></i> Burj Khalifa VIP</span>
+                <span class="highlight-chip-pro"><i class="fa-solid fa-check"></i> Desert Safari BBQ</span>
+                <span class="highlight-chip-pro"><i class="fa-solid fa-check"></i> Marina Yacht</span>
+            </div>
+
+            <!-- Itinerary Accordion -->
+            <div class="accordion-wrapper">
+                <div class="accordion-btn" onclick="togglePkgAccordion()">
+                    <span><i class="fa-solid fa-list-check"></i> View day-by-day itinerary summary</span>
+                    <i class="fa-solid fa-chevron-down" id="pkgChevron"></i>
+                </div>
+                <div class="accordion-body-content" id="pkgAccordion">
+                    <ul>
+                        <li><strong>Day 1:</strong> Airport VIP Pickup & Hotel Check-in</li>
+                        <li><strong>Day 2:</strong> City Tour & Burj Khalifa At The Top</li>
+                        <li><strong>Day 3:</strong> Premium Desert Safari & Dune Buggy</li>
+                        <li><strong>Day 4:</strong> Dubai Marina Luxury Yacht Dinner Cruise</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer Pricing & CTA -->
+        <div class="package-footer-pro">
+            <div class="total-preview-block">
+                <span class="total-lbl">Starting From</span>
+                <span class="total-val">USD 899.00</span>
+            </div>
+            <button class="btn-view-package">Book Package</button>
+        </div>
+    </div>
+
+    <script>
+        function togglePkgAccordion() {
+            const content = document.getElementById('pkgAccordion');
+            const icon = document.getElementById('pkgChevron');
+            content.classList.toggle('open');
+            icon.style.transform = content.classList.contains('open') ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+    </script>
+</body>
+</html>

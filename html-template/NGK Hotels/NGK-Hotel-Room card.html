@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Compact Luxury Hotel Room Card</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        body {
+            background-color: #f8fafc;
+            padding: 30px 16px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .hotel-card {
+            background: #ffffff;
+            width: 100%;
+            max-width: 920px;
+            border-radius: 16px;
+            box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+            border: 1px solid #e2e8f0;
+            overflow: hidden;
+            transition: all 0.25s ease;
+        }
+
+        .hotel-card:hover {
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
+        }
+
+        /* Top Room Overview Banner (Compact) */
+        .room-top-section {
+            display: grid;
+            grid-template-columns: 200px 1fr;
+            gap: 16px;
+            padding: 16px;
+            background: #ffffff;
+            border-bottom: 1px solid #edf2f7;
+            align-items: center;
+        }
+
+        .room-image-container {
+            position: relative;
+            height: 120px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        }
+
+        .room-image-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.4s ease;
+        }
+
+        .hotel-card:hover .room-image-container img {
+            transform: scale(1.05);
+        }
+
+        .gallery-pill {
+            position: absolute;
+            bottom: 8px;
+            left: 8px;
+            background: rgba(15, 23, 42, 0.75);
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 20px;
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .room-details-main h2 {
+            font-size: 18px;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 4px;
+        }
+
+        /* Added Missing Key Details (Bed type, Smoking policy, etc.) */
+        .room-specs-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 16px;
+            font-size: 12px;
+            color: #475569;
+            margin-bottom: 10px;
+            font-weight: 500;
+        }
+
+        .room-specs-grid span {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .room-specs-grid i {
+            color: #2563eb;
+            font-size: 11px;
+        }
+
+        .amenities-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .amenity-chip {
+            background: #f1f5f9;
+            color: #334155;
+            font-size: 11px;
+            font-weight: 500;
+            padding: 3px 8px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .amenity-chip i {
+            color: #059669;
+            font-size: 10px;
+        }
+
+        .amenity-chip.more {
+            background: #e0f2fe;
+            color: #0369a1;
+            font-weight: 600;
+        }
+
+        /* Rate Options Section (Compact) */
+        .rate-section {
+            padding: 16px;
+            background: #f8fafc;
+        }
+
+        .rate-box {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 16px;
+            transition: border-color 0.2s;
+        }
+
+        .rate-box:hover {
+            border-color: #2563eb;
+        }
+
+        .rate-box-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .rate-info h3 {
+            font-size: 15px;
+            font-weight: 700;
+            color: #0f172a;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .rate-badges {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+
+        .badge-tag {
+            font-size: 10px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .badge-tag.breakfast {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .badge-tag.discount {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .policy-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .policy-item {
+            font-size: 12px;
+            color: #475569;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .policy-item i {
+            color: #2563eb;
+            font-size: 11px;
+        }
+
+        /* Pricing & Action Column */
+        .rate-action-pricing {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .pricing-block {
+            text-align: right;
+        }
+
+        .price-main {
+            font-size: 19px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .price-sub {
+            font-size: 11px;
+            color: #64748b;
+        }
+
+        .price-total-tag {
+            font-size: 11px;
+            color: #059669;
+            font-weight: 600;
+            margin-top: 1px;
+        }
+
+        .controls-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .custom-qty-dropdown {
+            position: relative;
+        }
+
+        .custom-qty-dropdown select {
+            appearance: none;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            padding: 8px 30px 8px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #1e293b;
+            cursor: pointer;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .custom-qty-dropdown select:focus {
+            border-color: #2563eb;
+        }
+
+        .custom-qty-dropdown::after {
+            content: '\f078';
+            font-family: 'Font Awesome 6 Free';
+            font-weight: 900;
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 10px;
+            color: #64748b;
+            pointer-events: none;
+        }
+
+        .btn-select-action {
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            padding: 9px 22px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .btn-select-action:hover {
+            background: #1d4ed8;
+        }
+
+        /* Compact Accordion */
+        .accordion-toggle-bar {
+            margin-top: 10px;
+            padding-top: 8px;
+            border-top: 1px dashed #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            color: #2563eb;
+            user-select: none;
+        }
+
+        .accordion-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease, padding 0.3s ease;
+            font-size: 12px;
+            color: #475569;
+            background: #f8fafc;
+            border-radius: 6px;
+            padding: 0 10px;
+        }
+
+        .accordion-content.open {
+            max-height: 120px;
+            padding: 8px 10px;
+            margin-top: 8px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .accordion-content ul {
+            padding-left: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        /* Responsive */
+        @media (max-width: 850px) {
+            .room-top-section {
+                grid-template-columns: 1fr;
+            }
+            .room-image-container {
+                height: 160px;
+            }
+            .rate-box-header {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .rate-action-pricing {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+            }
+            .pricing-block {
+                text-align: left;
+            }
+            .controls-row {
+                justify-content: space-between;
+            }
+            .btn-select-action {
+                flex: 1;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="hotel-card">
+        <!-- Room Banner Overview (Compact with added specs) -->
+        <div class="room-top-section">
+            <div class="room-image-container">
+                <img src="https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=400&q=80" alt="Deluxe Room">
+                <div class="gallery-pill">
+                    <i class="fa-solid fa-camera"></i> 8 Photos
+                </div>
+            </div>
+            <div class="room-details-main">
+                <h2>Deluxe Room</h2>
+                <!-- Added missing details: Bed options, Smoking policy, Free Wi-Fi, Room Size -->
+                <div class="room-specs-grid">
+                    <span><i class="fa-solid fa-user-group"></i> Sleeps 2 Adults, 1 Child</span>
+                    <span><i class="fa-solid fa-bed"></i> 1 Super King Bed or 2 Twins</span>
+                    <span><i class="fa-solid fa-wifi"></i> Free High-Speed Wi-Fi</span>
+                    <span><i class="fa-solid fa-ban-smoking"></i> Non-Smoking</span>
+                    <span><i class="fa-solid fa-maximize"></i> 32 m² / 344 ft²</span>
+                </div>
+                <div class="amenities-row">
+                    <span class="amenity-chip"><i class="fa-solid fa-check"></i> Air Conditioning</span>
+                    <span class="amenity-chip"><i class="fa-solid fa-check"></i> Flat-screen TV</span>
+                    <span class="amenity-chip"><i class="fa-solid fa-check"></i> Mini Bar</span>
+                    <span class="amenity-chip"><i class="fa-solid fa-check"></i> In-room Safe</span>
+                    <span class="amenity-chip more">+5 More</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rate Options Section -->
+        <div class="rate-section">
+            <div class="rate-box">
+                <div class="rate-box-header">
+                    <!-- Left: Rate Details -->
+                    <div class="rate-info">
+                        <h3>Refundable Rate <span style="font-size: 11px; font-weight: 500; background: #eff6ff; color: #2563eb; padding: 2px 6px; border-radius: 4px;">1 Room Left</span></h3>
+                        <div class="rate-badges">
+                            <span class="badge-tag breakfast"><i class="fa-solid fa-utensils"></i> Breakfast Included</span>
+                            <span class="badge-tag discount"><i class="fa-solid fa-tag"></i> 18% OFF</span>
+                        </div>
+                        <div class="policy-list">
+                            <div class="policy-item"><i class="fa-solid fa-circle-check"></i> Free cancellation until 24 hours before check-in</div>
+                            <div class="policy-item"><i class="fa-solid fa-circle-check"></i> No prepayment needed – pay at the property</div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Pricing & Controls -->
+                    <div class="rate-action-pricing">
+                        <div class="pricing-block">
+                            <div class="price-main">USD 1,545.00</div>
+                            <div class="price-sub">per night (taxes & fees incl.)</div>
+                            <div class="price-total-tag">USD 1,545.00 Total</div>
+                        </div>
+                        <div class="controls-row">
+                            <div class="custom-qty-dropdown">
+                                <select aria-label="Select room quantity">
+                                    <option value="1" selected>1 Room</option>
+                                    <option value="2">2 Rooms</option>
+                                    <option value="3">3 Rooms</option>
+                                    <option value="4">4 Rooms</option>
+                                    <option value="5">5+ Rooms</option>
+                                </select>
+                            </div>
+                            <button class="btn-select-action">Select</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Interactive Details Accordion -->
+                <div class="accordion-toggle-bar" onclick="toggleAccordion()">
+                    <span><i class="fa-solid fa-circle-info"></i> View room view & bathroom details</span>
+                    <i class="fa-solid fa-chevron-down" id="chevronIcon"></i>
+                </div>
+                <div class="accordion-content" id="roomAccordion">
+                    <ul>
+                        <li><strong>View:</strong> Panoramic city view with soundproof floor-to-ceiling windows.</li>
+                        <li><strong>Bathroom:</strong> Walk-in rain shower, plush bathrobes, slippers, and premium toiletries.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function toggleAccordion() {
+            const content = document.getElementById('roomAccordion');
+            const icon = document.getElementById('chevronIcon');
+            content.classList.toggle('open');
+            icon.style.transform = content.classList.contains('open') ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+    </script>
+</body>
+</html>

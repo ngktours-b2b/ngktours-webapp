@@ -1,0 +1,377 @@
+/* Shared category search & listing layout */
+
+/* Tours search — from Tours-search.html */
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) {
+  background: #f8fafc;
+  min-height: 60vh;
+  padding-bottom: 3rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-modify {
+  background: transparent;
+  border-bottom: 0;
+  padding: 0.75rem 0 0;
+  margin-bottom: 1rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-modify-panel {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  padding: 1.25rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 768px) {
+  :is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-layout {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+
+  :is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filters {
+    grid-column: span 3;
+  }
+
+  :is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-results {
+    grid-column: span 9;
+  }
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filters {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  padding: 1.25rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  position: sticky;
+  top: calc(var(--header-height, 64px) + 12px);
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  gap: 0.5rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filters-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-clear {
+  border: 0;
+  background: transparent;
+  color: #2563eb;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filter-block {
+  border-top: 1px solid #f1f5f9;
+  padding: 0.25rem 0;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filter-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filter-toggle .left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-filter-body {
+  padding: 0.25rem 0 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-results-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-results-head h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-results-head .sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-sort select,
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .select {
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.45rem 0.7rem;
+  background: #f9fafb;
+  color: #0f172a;
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-height: 40px;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .ts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-card, .tour-result-card, .hotel-result-card, .transfer-result-card) {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 0;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-main, .tour-result-main, .hotel-result-main, .transfer-result-main) {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 768px) {
+  :is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-main, .tour-result-main, .hotel-result-main, .transfer-result-main) {
+    flex-direction: row;
+  }
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-media, .tour-result-media, .hotel-result-media, .transfer-result-media) {
+  position: relative;
+  width: 100%;
+  height: 11rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+
+@media (min-width: 768px) {
+  :is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-media, .tour-result-media, .hotel-result-media, .transfer-result-media) {
+    width: 280px;
+    height: auto;
+    align-self: stretch;
+    min-height: 180px;
+  }
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-media, .tour-result-media, .hotel-result-media, .transfer-result-media) img {
+  object-fit: cover;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-badge-duration {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.65rem;
+  z-index: 2;
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-badge-rating {
+  position: absolute;
+  bottom: 0.65rem;
+  left: 0.65rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.25rem 0.5rem;
+  border-radius: 999px;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-media, .tour-result-media, .hotel-result-media, .transfer-result-media):hover .trc-nav {
+  opacity: 1;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-nav.prev {
+  left: 0.45rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-nav.next {
+  right: 0.45rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-counter {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  z-index: 2;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 0.7rem;
+  border-radius: 999px;
+  padding: 0.15rem 0.45rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-body, .tour-result-body, .hotel-result-body, .transfer-result-body) {
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-body, .tour-result-body, .hotel-result-body, .transfer-result-body) h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-loc {
+  margin-top: 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-stars {
+  margin-top: 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  color: #eab308;
+  font-size: 0.8rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-stars .score {
+  margin-left: 0.25rem;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-foot {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  :is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-foot {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-price .from {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-price .amount {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #0f172a;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .trc-price .per {
+  margin: 0.15rem 0 0;
+  font-size: 0.875rem;
+  color: #64748b;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-strip, .tour-result-strip, .hotel-result-strip, .transfer-result-strip) {
+  border-top: 1px solid #e5e7eb;
+  background: #f9fafb;
+  padding: 0.5rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+:is(.search-page, .tours-search, .hotels-search, .transfers-search) .empty-state {
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  color: #64748b;
+}

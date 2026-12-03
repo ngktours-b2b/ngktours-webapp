@@ -1,0 +1,45 @@
+/* Car-specific overrides and layouts */
+
+/* Car search grid */
+@media (min-width: 1024px) {
+  .car-search-grid {
+    grid-template-columns: var(--car-grid-cols);
+  }
+}
+
+/* Featured Cars cards — align with mobile peek-carousel widths */
+.fc-car {
+  width: min(320px, 85%);
+  min-width: min(320px, 85%);
+  max-width: 85%;
+}
+
+@media (min-width: 430px) and (max-width: 767px) {
+  .fc-car {
+    width: min(300px, 72%);
+    min-width: min(300px, 72%);
+    max-width: 72%;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .fc-car {
+    width: calc((100% - 32px) / 3);
+    min-width: calc((100% - 32px) / 3);
+    max-width: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .fc-car {
+    width: calc((100% - 48px) / 4);
+    min-width: calc((100% - 48px) / 4);
+    max-width: 320px;
+  }
+}
+
+/* Car detail price card sticky override (base lives in common/price-cards/price-card.css) */
+.car-price-card {
+  position: sticky;
+  top: 125px;
+}

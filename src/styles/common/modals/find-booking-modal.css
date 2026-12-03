@@ -1,0 +1,238 @@
+.fm {
+  position:fixed;
+  inset:0;
+  z-index:1000;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+  background:rgba(10,10,20,.5);
+  -webkit-backdrop-filter:blur(3px);
+  backdrop-filter:blur(3px);
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .2s ease,visibility 0s linear .2s
+}
+
+.fm-box {
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  max-width:680px;
+  max-height:min(86vh,760px);
+  overflow:hidden;
+  border-radius:24px;
+  background:#fff;
+  color:#171717;
+  box-shadow:0 30px 80px -20px rgba(10,10,20,.5);
+  opacity:0;
+  transform:translateY(20px) scale(.96);
+  transition:opacity .15s ease-out,transform .15s ease-out
+}
+
+.fm-head {
+  display:flex;
+  align-items:center;
+  gap:14px;
+  flex-shrink:0;
+  padding:20px 20px 16px
+}
+
+.fm-head .fc-tile {
+  width:48px;
+  height:48px
+}
+
+.fm-head .fc-tile img {
+  width:30px;
+  height:30px
+}
+
+.fm-title {
+  margin:0;
+  font-size:20px;
+  font-weight:700;
+  line-height:1.2;
+  letter-spacing:.09px
+}
+
+.fm-sub {
+  align-items:center;
+  gap:10px;
+  margin-top:5px;
+  color:#737373;
+  font-size:13px;
+  line-height:1
+}
+
+.fm-close {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:40px;
+  height:40px;
+  margin-inline-start:auto;
+  flex-shrink:0;
+  padding:0;
+  border:1px solid #e5e5e5;
+  border-radius:50%;
+  background:#fff;
+  color:#525252;
+  cursor:pointer;
+  transition:border-color .2s ease,color .2s ease,transform .15s ease
+}
+
+.fm-close svg {
+  width:18px;
+  height:18px
+}
+
+.fm-close:hover {
+  border-color:var(--color-primary);
+  color:var(--color-primary)
+}
+
+.fm-close:active {
+  transform:scale(.94)
+}
+
+.fm-tools {
+  flex-direction:column;
+  align-items:flex-start;
+  gap:10px;
+  flex-shrink:0;
+  padding:0 20px 14px
+}
+
+.fm-chips {
+  flex-wrap:wrap;
+  gap:6px;
+  max-width:100%
+}
+
+.fm-pick {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 12px;
+  border:1px solid #e5e5e5;
+  border-radius:999px;
+  background:#fff;
+  color:#737373;
+  font-family:inherit;
+  font-size:13px;
+  font-weight:600;
+  line-height:18px;
+  white-space:nowrap;
+  cursor:pointer;
+  transition:border-color .2s ease,color .2s ease,background-color .2s ease
+}
+
+.fm-pick:hover {
+  border-color:color-mix(in srgb,var(--color-primary) 40%,transparent);
+  color:var(--color-primary)
+}
+
+.fm-pick.is-active {
+  border-color:var(--color-primary);
+  background:var(--color-primary);
+  color:#fff
+}
+
+.fm-pick i {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-width:18px;
+  height:18px;
+  padding:0 4px;
+  border-radius:999px;
+  background:#f5f5f5;
+  font-size:10px;
+  font-style:normal;
+  font-weight:800
+}
+
+.fm-pick.is-active i {
+  background:rgba(255,255,255,.25)
+}
+
+.fm-body {
+  flex:1 1 auto;
+  min-height:120px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:4px 20px 20px;
+  border-top:1px solid rgba(229,229,229,.7)
+}
+
+@keyframes fm-row {
+  from {
+    opacity:0;
+    transform:translateY(12px) scale(.98)
+  }
+}
+
+.fm-foot {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-shrink:0;
+  padding:12px 20px;
+  border-top:1px solid rgba(229,229,229,.7);
+  color:#737373;
+  font-size:12.5px
+}
+
+.fm-foot a {
+  color:var(--color-primary);
+  font-weight:600;
+  text-decoration:none
+}
+
+.fm-foot a:hover {
+  opacity:.75
+}
+
+@media (max-width:639px) {
+  .fm {
+    align-items:flex-end;
+    padding:0
+  }
+  .fm-box {
+    max-width:none;
+    max-height:92vh;
+    border-radius:24px 24px 0 0;
+    transform:translateY(100%);
+    opacity:1;
+    transition:transform .2s ease-in
+  }
+  .fm-head {
+    padding:16px 16px 12px
+  }
+  .fm-tools {
+    padding:0 16px 12px
+  }
+  .fm-chips {
+    flex-wrap:nowrap;
+    overflow-x:auto;
+    scrollbar-width:none
+  }
+  .fm-chips::-webkit-scrollbar {
+    display:none
+  }
+  .fm-body {
+    padding:0 16px 16px
+  }
+  .fm-foot {
+    padding:12px 16px calc(12px + env(safe-area-inset-bottom))
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .fm,.fm-box {
+    transition:none!important;
+    animation:none!important
+  }
+}

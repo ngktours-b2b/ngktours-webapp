@@ -1,0 +1,92 @@
+/* Shared category hub hero & popular carousel section */
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) {
+  background: #fff;
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) :is(.hub-hero, .tours-hero, .hotels-hero, .transfers-hero) {
+  position: relative;
+  min-height: 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 0 4rem;
+}
+
+@media (min-width: 640px) {
+  :is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) :is(.hub-hero, .tours-hero, .hotels-hero, .transfers-hero) {
+    padding-top: 3.5rem;
+    padding-bottom: 3.5rem;
+  }
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) :is(.hub-hero-media, .tours-hero-media, .hotels-hero-media, .transfers-hero-media) {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) :is(.hub-hero-media, .tours-hero-media, .hotels-hero-media, .transfers-hero-media) img {
+  object-fit: cover;
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) :is(.hub-hero-overlay, .tours-hero-overlay, .hotels-hero-overlay, .transfers-hero-overlay) {
+  position: absolute;
+  inset: 0;
+  background: rgba(29, 78, 216, 0.3);
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) :is(.hub-hero-inner, .tours-hero-inner, .hotels-hero-inner, .transfers-hero-inner) {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) .mh {
+  max-width: 760px;
+  margin: 0 auto 22px;
+  padding-top: 8px;
+  text-align: center;
+  color: #fff;
+}
+
+@media (min-width: 640px) {
+  :is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) .mh {
+    padding-top: 0;
+    margin-bottom: 26px;
+  }
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) .mh-title {
+  margin: 0;
+  font-size: clamp(1.75rem, 2.4vw + 1rem, 2.75rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) .mh-lead {
+  margin: 10px auto 0;
+  max-width: 60ch;
+  font-size: clamp(0.95rem, 0.4vw + 0.85rem, 1.1rem);
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) .tours-search-panel {
+  margin-top: 1rem;
+  padding: 1.5rem;
+  background: #fff;
+  border-radius: 0.5rem;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1);
+}
+
+:is(.hub-page, .tours-hub, .hotels-hub, .transfers-hub) .mh-end {
+  height: clamp(3rem, 6vw, 5rem);
+}

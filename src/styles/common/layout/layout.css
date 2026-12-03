@@ -1,0 +1,41 @@
+/* Dump parity: .container = mx-auto px-6 max-w-7xl (always 80rem).
+   Override Tailwind v4’s responsive container breakpoints which shrink mid-desktop. */
+@utility container {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 80rem;
+  padding-inline: 1.5rem;
+}
+
+@media (max-width: 639px) {
+  .container {
+    padding-inline: 1rem;
+  }
+}
+
+/* Keep hero/header shells aligned with dump .hr-wrap / .hd-inner */
+.hr-wrap,
+.hd-inner {
+  max-width: 80rem;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent accidental page-wide horizontal scroll on mobile */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+img,
+video,
+svg {
+  max-width: 100%;
+}

@@ -1,0 +1,25 @@
+/* Shared listing filter blocks for hotels / transfers funnels */
+.filter-block {
+  margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.filter-block:last-child {
+  border-bottom: 0;
+}
+
+.filter-block h3 {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 0.65rem;
+}
+
+.hotels-filters,
+.transfers-filters {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  padding: 1rem;
+}

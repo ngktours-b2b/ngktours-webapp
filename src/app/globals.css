@@ -1,26 +1,34 @@
 @import "tailwindcss";
+@source not "../../html-template";
+@source not "../../scripts";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ===== Common Foundations ===== */
+@import "../styles/common/tokens/variables.css";
+@import "../styles/common/typography/typography.css";
+@import "../styles/common/layout/layout.css";
+
+/* ===== Global Layout Chrome ===== */
+@import "../styles/common/header/header.css";
+@import "../styles/common/footer/footer.css";
+
+/* ===== Common UI Primitives ===== */
+@import "../styles/common/forms/forms.css";
+@import "../styles/common/forms/datepicker.css";
+@import "../styles/common/buttons/buttons.css";
+@import "../styles/common/modals/modals.css";
+@import "../styles/common/skeleton/skeleton.css";
+
+/* ===== Shared Section Shell & Card Base ===== */
+@import "../styles/common/cards/featured-section.css";
+@import "../styles/common/cards/cards.css";
+
+/* Find-booking modal sheet (keep last for .fc-tile / .fm-pick overrides) */
+@import "../styles/common/modals/find-booking-modal.css";
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  --color-primary: #3b82f6;
+  --color-background: #ffffff;
+  --color-foreground: #1f2937;
+  --font-sans: var(--font-inter), "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui,
+    sans-serif;
 }

@@ -1,0 +1,200 @@
+/* Shared booking & cart summary sidebar primitives (timer, summary card, meta box, promo code, totals) */
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-aside-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 20px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #374151;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-dot.warn {
+  background: #f59e0b;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-dot.danger,
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-dot.expired {
+  background: #ef4444;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-clock {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #111827;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  overflow: hidden;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-bar > span {
+  display: block;
+  height: 100%;
+  background: #10b981;
+  border-radius: 999px;
+  transition: width 0.4s linear;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-bar.warn > span {
+  background: #f59e0b;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-bar.danger > span,
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-bar.expired > span {
+  background: #ef4444;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-timer-note {
+  font-size: 11px;
+  color: #6b7280;
+  margin: 0;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-tour {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-tour img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-tour h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-tour p {
+  margin: 0.2rem 0 0;
+  font-size: 0.75rem;
+  color: #6b7280;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-meta-box {
+  background: #f9fafb;
+  border-radius: 12px;
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-meta-box div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: #4b5563;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-meta-box strong {
+  color: #111827;
+  font-weight: 700;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-summary-head .total {
+  color: #2563eb;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: #4b5563;
+  margin-bottom: 0.4rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-line.total {
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid #e5e7eb;
+  font-weight: 800;
+  color: #111827;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-promo-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 0.55rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-promo {
+  display: flex;
+  gap: 0.5rem;
+}
+
+:is(.booking-page, .tours-booking, .hotels-booking, .transfers-booking, .cart-page) .tb-promo input {
+  flex: 1;
+  min-width: 0;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #f9fafb;
+  color: #111827;
+  min-height: 46px;
+}

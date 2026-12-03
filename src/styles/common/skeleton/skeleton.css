@@ -1,0 +1,56 @@
+/* Shared Skeleton Loading System — pure CSS shimmer, reduced-motion safe */
+
+:root {
+  --sk-base: #e2e8f0;
+  --sk-highlight: #f1f5f9;
+  --sk-card-bg: #ffffff;
+  --sk-card-border: #e5e7eb;
+}
+
+.dark,
+[data-theme="dark"] {
+  --sk-base: #1e293b;
+  --sk-highlight: #334155;
+  --sk-card-bg: #0f172a;
+  --sk-card-border: #1e293b;
+}
+
+@keyframes ngk-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.ngk-skeleton {
+  display: block;
+  background-color: var(--sk-base);
+  background-image: linear-gradient(
+    90deg,
+    var(--sk-base) 0%,
+    var(--sk-highlight) 40%,
+    var(--sk-base) 80%
+  );
+  background-size: 200% 100%;
+  animation: ngk-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.ngk-skeleton--on-dark {
+  --sk-base: rgba(255, 255, 255, 0.14);
+  --sk-highlight: rgba(255, 255, 255, 0.26);
+}
+
+.ngk-skeleton-card {
+  background: var(--sk-card-bg);
+  border: 1px solid var(--sk-card-border);
+  border-radius: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ngk-skeleton {
+    animation: none;
+    background-image: none;
+  }
+}

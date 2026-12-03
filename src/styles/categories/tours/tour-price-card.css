@@ -1,0 +1,179 @@
+/* Tour-specific price card additions (base price card lives in common/price-cards/price-card.css) */
+
+/* Mobile Sticky Bottom Bar + Full-Screen Expandable Sheet (< 1024px) */
+.td-mobile-bar,
+.td-mobile-sheet-head {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .tour-detail {
+    padding-bottom: 96px;
+  }
+
+  .td-aside .td-mobile-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.12);
+  }
+
+  .td-mobile-bar-summary {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .td-mobile-bar-price {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1.1;
+  }
+
+  .td-mobile-bar-from {
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .td-mobile-bar-price strong {
+    font-size: 18px;
+    font-weight: 800;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .td-mobile-bar-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    color: #475569;
+  }
+
+  .td-mobile-bar-cta {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0.7rem 1rem;
+    border: 0;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
+  }
+
+  .td-aside .td-sidebar.tour-price-card {
+    display: none;
+  }
+
+  .td-aside.is-mobile-open .td-mobile-bar {
+    display: none;
+  }
+
+  .td-aside.is-mobile-open .td-sidebar.tour-price-card {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    border: 0;
+    border-radius: 0;
+    background: #ffffff;
+    box-shadow: none;
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    animation: td-sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .td-aside.is-mobile-open .td-mobile-sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .td-mobile-sheet-title {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .td-mobile-sheet-title strong {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.25;
+  }
+
+  .td-mobile-sheet-title span {
+    font-size: 12px;
+    color: #64748b;
+  }
+
+  .td-mobile-sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #f8fafc;
+    color: #334155;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}
+
+@keyframes td-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

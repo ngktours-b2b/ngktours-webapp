@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full antialiased">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shopping Cart | NGK Tours</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0,0" rel="stylesheet" />
+
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS & BASE RESET (Extracted from NGK Tours)
+       ========================================================================== */
+    :root {
+      --font-family: "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-size-base: 14px;
+      --line-height: 1.5;
+
+      /* Header */
+      --header-height: 64px;
+      --header-background: #ffffff;
+      --header-link-hover-color: #2563eb;
+      --header-border-color: #e5e7eb;
+      --header-border-width: 1px;
+
+      /* Footer */
+      --footer-background: #0b0f19;
+      --footer-text-color: #9ca3af;
+      --footer-heading-color: #ffffff;
+      --footer-link-color: #93c5fd;
+      --footer-border-color: #1e2636;
+
+      /* Buttons & Controls */
+      --btn-height: 46px;
+      --btn-padding-x: 16px;
+      --btn-padding-y: 8px;
+      --btn-font-size: 14px;
+      --btn-font-weight: 600;
+      --btn-border-radius: 8px;
+      --btn-background: #0058e6;
+      --btn-background-hover: #104bcb;
+      --btn-text-color: #ffffff;
+
+      /* Theme Colors */
+      --color-primary: #3b82f6;
+      --color-blue-50: #eff6ff;
+      --color-blue-600: #155dfc;
+      --color-blue-700: #1447e6;
+      --color-gray-50: #f9fafb;
+      --color-gray-100: #f3f4f6;
+      --color-gray-200: #e5e7eb;
+      --color-gray-400: #99a1af;
+      --color-gray-500: #6a7282;
+      --color-gray-600: #4a5565;
+      --color-gray-900: #111827;
+      --color-emerald: #10b981;
+      --color-red: #dc2626;
+      --background: #ffffff;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      border: 0 solid var(--color-gray-200);
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      max-width: 100%;
+      overflow-x: clip;
+      min-height: 100%;
+      background: var(--background);
+      color: #1f2937;
+      font-family: var(--font-family);
+      font-size: var(--font-size-base);
+      line-height: var(--line-height);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button, input {
+      font: inherit;
+      color: inherit;
+      background: transparent;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .material-symbols-outlined {
+      font-family: "Material Symbols Outlined";
+      font-weight: normal;
+      font-style: normal;
+      font-size: 20px;
+      line-height: 1;
+      display: inline-block;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    /* ==========================================================================
+       2. SITE HEADER
+       ========================================================================== */
+    .site-header {
+      --hd-h: 42px;
+      --hd-fill: rgba(38, 38, 38, 0.05);
+      --hd-fill-hover: rgba(38, 38, 38, 0.1);
+      --hd-line: rgba(38, 38, 38, 0.12);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      width: 100%;
+      height: var(--header-height);
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: saturate(1.4) blur(12px);
+      -webkit-backdrop-filter: saturate(1.4) blur(12px);
+      border-bottom: var(--header-border-width) solid var(--header-border-color);
+    }
+
+    .hd-inner {
+      max-width: 1344px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    @media (max-width: 1023px) { .hd-inner { padding: 0 1.5rem; } }
+    @media (max-width: 639px)  { .hd-inner { padding: 0 1rem; } }
+
+    .hd-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 18px;
+      color: var(--color-gray-900);
+      letter-spacing: -0.02em;
+    }
+
+    .hd-logo-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--btn-background);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .hd-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    @media (max-width: 767px) { .hd-nav { display: none; } }
+
+    .hd-link {
+      height: var(--hd-h);
+      padding: 0 12px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: #374151;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    .hd-link:hover {
+      background: var(--hd-fill);
+      color: var(--header-link-hover-color);
+    }
+
+    .hd-side {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .hd-icon-btn {
+      position: relative;
+      width: var(--hd-h);
+      height: var(--hd-h);
+      border-radius: 8px;
+      border: 1px solid var(--hd-line);
+      background: var(--hd-fill);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.2s;
+    }
+
+    .hd-icon-btn:hover {
+      background: var(--hd-fill-hover);
+    }
+
+    .hd-cart-badge {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      min-width: 19px;
+      height: 19px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--btn-background);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+    }
+
+    /* ==========================================================================
+       3. BUTTONS & CHROME
+       ========================================================================== */
+    .btn {
+      height: var(--btn-height);
+      padding: var(--btn-padding-y) var(--btn-padding-x);
+      font-size: var(--btn-font-size);
+      font-weight: var(--btn-font-weight);
+      border-radius: var(--btn-border-radius);
+      background-color: var(--btn-background);
+      color: var(--btn-text-color);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      white-space: nowrap;
+      box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      transition: background-color 0.2s, transform 0.1s;
+    }
+
+    .btn:hover:not(:disabled) {
+      background-color: var(--btn-background-hover);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
+    .btn-outline {
+      background: #ffffff;
+      color: var(--color-gray-900);
+      border: 1.5px solid var(--color-gray-200);
+      box-shadow: none;
+    }
+
+    .btn-outline:hover:not(:disabled) {
+      background: var(--color-gray-50);
+      border-color: #d1d5db;
+    }
+
+    /* ==========================================================================
+       4. CART SHELL & TWO-COLUMN LAYOUT (Mirrors .tours-booking)
+       ========================================================================== */
+    .cart-page {
+      background: #ffffff;
+      min-height: 70vh;
+      padding: 1.25rem 0 3.5rem;
+    }
+
+    .tb-shell {
+      max-width: 1344px;
+      margin: 0 auto;
+      padding: 0 1rem;
+    }
+
+    @media (min-width: 640px)  { .tb-shell { padding: 0 1.5rem; } }
+    @media (min-width: 1024px) { .tb-shell { padding: 0 2rem; } }
+
+    .tb-chrome {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .tb-chrome-left {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .tb-back {
+      color: var(--color-gray-900);
+      background: var(--color-gray-100);
+      border: 1px solid var(--color-gray-200);
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      height: 40px;
+      padding: 0 0.95rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      transition: background-color 0.15s;
+    }
+
+    .tb-back:hover {
+      background: var(--color-gray-200);
+    }
+
+    .page-title-wrap h1 {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--color-gray-900);
+      line-height: 1.2;
+    }
+
+    .page-title-wrap p {
+      font-size: 0.8rem;
+      color: var(--color-gray-500);
+      margin-top: 2px;
+    }
+
+    .tb-layout {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1.25rem;
+    }
+
+    @media (min-width: 1024px) {
+      .tb-layout {
+        flex-direction: row;
+      }
+      .tb-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .tb-aside {
+        flex-shrink: 0;
+        width: 361px;
+        position: sticky;
+        top: calc(var(--header-height) + 1rem);
+      }
+    }
+
+    /* ==========================================================================
+       5. CARDS & CART ITEMS
+       ========================================================================== */
+    .tb-card {
+      background: #ffffff;
+      border: 1px solid var(--color-gray-200);
+      border-radius: 12px;
+      margin-bottom: 1.25rem;
+      overflow: hidden;
+    }
+
+    .tb-card-header {
+      background: var(--color-gray-50);
+      border-bottom: 1px solid var(--color-gray-200);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      height: 44px;
+      padding: 0.5rem 15px;
+    }
+
+    .tb-card-header h3 {
+      color: var(--color-gray-900);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .tb-card-header h3 .material-symbols-outlined {
+      color: #4b5563;
+      font-size: 20px;
+    }
+
+    .clear-cart-btn {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-gray-500);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: color 0.15s, background-color 0.15s;
+    }
+
+    .clear-cart-btn:hover {
+      color: var(--color-red);
+      background: #fef2f2;
+    }
+
+    /* Cart Item Row */
+    .cart-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .cart-item {
+      padding: 1.15rem 1rem;
+      border-top: 1px solid var(--color-gray-200);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      transition: background-color 0.15s;
+    }
+
+    .cart-item:first-child {
+      border-top: 0;
+    }
+
+    @media (min-width: 640px) {
+      .cart-item {
+        flex-direction: row;
+        align-items: flex-start;
+      }
+    }
+
+    .cart-item-thumb {
+      position: relative;
+      width: 100%;
+      height: 160px;
+      border-radius: 12px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: var(--color-gray-100);
+    }
+
+    @media (min-width: 640px) {
+      .cart-item-thumb {
+        width: 136px;
+        height: 112px;
+      }
+    }
+
+    .cart-item-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .cart-category-pill {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(17, 24, 39, 0.78);
+      backdrop-filter: blur(4px);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .cart-item-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .cart-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+
+    .cart-item-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--color-gray-900);
+      line-height: 1.35;
+    }
+
+    .cart-item-title:hover {
+      color: var(--header-link-hover-color);
+    }
+
+    .cart-item-sub {
+      font-size: 12.5px;
+      color: var(--color-gray-500);
+      margin-top: 2px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .cart-remove-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid var(--color-gray-200);
+      color: var(--color-gray-500);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+
+    .cart-remove-btn:hover {
+      color: var(--color-red);
+      border-color: #fecaca;
+      background: #fef2f2;
+    }
+
+    /* Recessed Meta Strip (Matches .tb-meta-box) */
+    .cart-meta-strip {
+      background: var(--color-gray-50);
+      border-radius: 10px;
+      padding: 0.55rem 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      font-size: 12.5px;
+      color: #4b5563;
+    }
+
+    .cart-meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .cart-meta-item .material-symbols-outlined {
+      font-size: 16px;
+      color: var(--color-gray-500);
+    }
+
+    .cart-meta-item strong {
+      color: var(--color-gray-900);
+      font-weight: 600;
+    }
+
+    /* Bottom Row: Steppers & Price */
+    .cart-item-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding-top: 0.25rem;
+    }
+
+    .stepper-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .td-stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: #ffffff;
+      border: 1.5px solid var(--color-gray-200);
+      border-radius: 10px;
+      padding: 3px 6px;
+    }
+
+    .td-stepper-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #4b5563;
+      padding-left: 4px;
+    }
+
+    .td-stepper button {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: var(--color-gray-900);
+      transition: background-color 0.15s, transform 0.1s;
+    }
+
+    .td-stepper button:hover:not(:disabled) {
+      background: #f1f5f9;
+    }
+
+    .td-stepper button:active:not(:disabled) {
+      transform: scale(0.94);
+    }
+
+    .td-stepper button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .td-stepper-val {
+      min-width: 20px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 13.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--color-gray-900);
+    }
+
+    .cart-item-price {
+      text-align: right;
+      margin-left: auto;
+    }
+
+    .cart-item-price .unit-note {
+      display: block;
+      font-size: 11.5px;
+      color: var(--color-gray-500);
+    }
+
+    .cart-item-price .amount {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--color-gray-900);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Trust / Reassurance Well (Mirrors .tb-auth-well) */
+    .tb-trust-well {
+      background: #f8fafc;
+      border: 1px solid var(--color-gray-200);
+      border-radius: 12px;
+      padding: 1rem;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.85rem;
+    }
+
+    @media (min-width: 640px) {
+      .tb-trust-well {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .trust-pill {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+    }
+
+    .trust-pill-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--color-blue-50);
+      color: #2563eb;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .trust-pill strong {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-gray-900);
+    }
+
+    .trust-pill span {
+      display: block;
+      font-size: 11.5px;
+      color: var(--color-gray-500);
+      line-height: 1.35;
+      margin-top: 1px;
+    }
+
+    /* Empty State */
+    .empty-cart-box {
+      padding: 3rem 1.5rem;
+      text-align: center;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .empty-cart-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      background: var(--color-blue-50);
+      color: #2563eb;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .empty-cart-box h4 {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--color-gray-900);
+    }
+
+    .empty-cart-box p {
+      font-size: 13px;
+      color: var(--color-gray-500);
+      max-width: 38ch;
+    }
+
+    /* ==========================================================================
+       6. RIGHT SIDEBAR (Mirrors .tb-aside-card)
+       ========================================================================== */
+    .tb-aside-card {
+      background: #ffffff;
+      border: 1px solid var(--color-gray-200);
+      border-radius: 20px;
+      margin-bottom: 0.75rem;
+      padding: 1rem;
+    }
+
+    /* Hold Timer Card */
+    .tb-timer-card {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .tb-timer-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .tb-timer-label {
+      color: #374151;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .tb-timer-dot {
+      background: var(--color-emerald);
+      border-radius: 999px;
+      width: 8px;
+      height: 8px;
+    }
+
+    .tb-timer-clock {
+      font-variant-numeric: tabular-nums;
+      color: var(--color-gray-900);
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .tb-timer-bar {
+      background: var(--color-gray-200);
+      border-radius: 999px;
+      height: 6px;
+      overflow: hidden;
+    }
+
+    .tb-timer-bar > span {
+      background: var(--color-emerald);
+      border-radius: 999px;
+      height: 100%;
+      width: 78%;
+      display: block;
+      transition: width 0.4s linear;
+    }
+
+    .tb-timer-note {
+      color: var(--color-gray-500);
+      margin: 0;
+      font-size: 11px;
+    }
+
+    /* Promo Code Box */
+    .tb-promo-title {
+      color: var(--color-gray-900);
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      margin-bottom: 0.55rem;
+      font-size: 0.875rem;
+      font-weight: 700;
+    }
+
+    .tb-promo {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .tb-promo input {
+      text-transform: uppercase;
+      background: var(--color-gray-50);
+      border: 1.5px solid var(--color-gray-200);
+      border-radius: 10px;
+      flex: 1;
+      min-width: 0;
+      min-height: 46px;
+      padding: 0.55rem 0.75rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--color-gray-900);
+    }
+
+    .tb-promo input:focus {
+      background: #ffffff;
+      border-color: var(--color-primary);
+      outline: none;
+    }
+
+    .promo-feedback {
+      font-size: 12px;
+      margin-top: 0.45rem;
+      font-weight: 500;
+      display: none;
+    }
+
+    .promo-feedback.is-success {
+      display: block;
+      color: #059669;
+    }
+
+    .promo-feedback.is-error {
+      display: block;
+      color: var(--color-red);
+    }
+
+    /* Price Summary Card */
+    .tb-summary-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.5rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .tb-summary-head h2 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--color-gray-900);
+    }
+
+    .tb-summary-head .total {
+      color: #2563eb;
+      font-size: 18px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tb-line {
+      color: #4b5563;
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.45rem;
+      font-size: 0.85rem;
+    }
+
+    .tb-line span:last-child {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--color-gray-900);
+    }
+
+    .tb-line.discount span:last-child {
+      color: #059669;
+    }
+
+    .tb-line.total {
+      color: var(--color-gray-900);
+      border-top: 1px solid var(--color-gray-200);
+      margin-top: 0.65rem;
+      padding-top: 0.65rem;
+      font-size: 0.95rem;
+      font-weight: 800;
+    }
+
+    .tb-submit {
+      width: 100%;
+      margin-top: 0.75rem;
+    }
+
+    .tb-secure-note {
+      margin-top: 0.65rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      font-size: 11.5px;
+      color: var(--color-gray-500);
+    }
+
+    .tb-secure-note .material-symbols-outlined {
+      font-size: 15px;
+      color: var(--color-emerald);
+    }
+
+    /* ==========================================================================
+       7. FOOTER (Matches .ft)
+       ========================================================================== */
+    .ft {
+      background: var(--footer-background);
+      color: var(--footer-text-color);
+      border-top: 1px solid var(--footer-border-color);
+    }
+
+    .ft-bottom .container {
+      max-width: 1344px;
+      margin: 0 auto;
+      padding: 18px 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .ft-copy b {
+      color: var(--footer-heading-color);
+      font-weight: 600;
+    }
+
+    .ft-legal {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      list-style: none;
+    }
+
+    .ft-legal a:hover {
+      color: var(--footer-heading-color);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SITE HEADER -->
+  <header class="site-header">
+    <div class="hd-inner">
+      <a href="#" class="hd-logo">
+        <span class="hd-logo-mark">NGK</span>
+        <span>NGK Tours</span>
+      </a>
+
+      <nav class="hd-nav" aria-label="Main navigation">
+        <a href="#" class="hd-link">Tours &amp; Activities</a>
+        <a href="#" class="hd-link">Holiday Packages</a>
+        <a href="#" class="hd-link">Hotels</a>
+        <a href="#" class="hd-link">Transfers</a>
+      </nav>
+
+      <div class="hd-side">
+        <a href="#" class="hd-icon-btn" aria-label="Shopping Cart">
+          <span class="material-symbols-outlined">shopping_bag</span>
+          <span class="hd-cart-badge" id="headerBadge">2</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CART CONTENT -->
+  <main class="cart-page">
+    <div class="tb-shell">
+
+      <!-- Top Chrome Bar -->
+      <div class="tb-chrome">
+        <div class="tb-chrome-left">
+          <a href="#" class="tb-back">
+            <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
+            Continue Exploring
+          </a>
+          <div class="page-title-wrap">
+            <h1>Your Travel Cart</h1>
+            <p id="cartSubtitle">2 experiences ready for checkout</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Two-Column Layout -->
+      <div class="tb-layout">
+
+        <!-- LEFT COLUMN: Cart Items + Trust Reassurance -->
+        <div class="tb-main">
+          <div class="tb-card">
+            <div class="tb-card-header">
+              <h3>
+                <span class="material-symbols-outlined">luggage</span>
+                Selected Experiences (<span id="headerItemCount">2</span>)
+              </h3>
+              <button type="button" class="clear-cart-btn" id="clearCartBtn">
+                <span class="material-symbols-outlined" style="font-size:16px;">delete_sweep</span>
+                Clear Cart
+              </button>
+            </div>
+
+            <!-- Cart Items List -->
+            <div class="cart-list" id="cartList">
+
+              <!-- Item 1 -->
+              <article class="cart-item" data-id="1" data-adult-price="245" data-child-price="165">
+                <div class="cart-item-thumb">
+                  <img src="https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=400&q=80" alt="Premium Red Dunes Desert Safari" />
+                  <span class="cart-category-pill">Tour</span>
+                </div>
+
+                <div class="cart-item-body">
+                  <div class="cart-item-top">
+                    <div>
+                      <a href="#" class="cart-item-title">Premium Red Dunes Desert Safari with BBQ Dinner</a>
+                      <div class="cart-item-sub">
+                        <span>Dubai, UAE</span>
+                        <span>•</span>
+                        <span>Shared 4x4 Land Cruiser</span>
+                      </div>
+                    </div>
+                    <button type="button" class="cart-remove-btn" title="Remove item" aria-label="Remove item">
+                      <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                    </button>
+                  </div>
+
+                  <div class="cart-meta-strip">
+                    <span class="cart-meta-item">
+                      <span class="material-symbols-outlined">calendar_today</span>
+                      Date: <strong>Dec 06, 2026</strong>
+                    </span>
+                    <span class="cart-meta-item">
+                      <span class="material-symbols-outlined">schedule</span>
+                      Pickup: <strong>02:30 PM</strong>
+                    </span>
+                    <span class="cart-meta-item">
+                      <span class="material-symbols-outlined">verified</span>
+                      <strong>Free cancellation (24h)</strong>
+                    </span>
+                  </div>
+
+                  <div class="cart-item-footer">
+                    <div class="stepper-group">
+                      <div class="td-stepper">
+                        <span class="td-stepper-label">Adults</span>
+                        <button type="button" class="step-btn" data-type="adults" data-delta="-1" aria-label="Decrease adults">−</button>
+                        <span class="td-stepper-val" data-val="adults">2</span>
+                        <button type="button" class="step-btn" data-type="adults" data-delta="1" aria-label="Increase adults">+</button>
+                      </div>
+
+                      <div class="td-stepper">
+                        <span class="td-stepper-label">Children</span>
+                        <button type="button" class="step-btn" data-type="children" data-delta="-1" aria-label="Decrease children">−</button>
+                        <span class="td-stepper-val" data-val="children">1</span>
+                        <button type="button" class="step-btn" data-type="children" data-delta="1" aria-label="Increase children">+</button>
+                      </div>
+                    </div>
+
+                    <div class="cart-item-price">
+                      <span class="unit-note">AED 245 / adult · AED 165 / child</span>
+                      <span class="amount">AED <span class="item-total">655.00</span></span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Item 2 -->
+              <article class="cart-item" data-id="2" data-adult-price="189" data-child-price="139">
+                <div class="cart-item-thumb">
+                  <img src="https://images.unsplash.com/photo-1582672060674-bc2bd808a8b5?auto=format&fit=crop&w=400&q=80" alt="Burj Khalifa At The Top" />
+                  <span class="cart-category-pill">Attraction</span>
+                </div>
+
+                <div class="cart-item-body">
+                  <div class="cart-item-top">
+                    <div>
+                      <a href="#" class="cart-item-title">Burj Khalifa At The Top (Levels 124 &amp; 125) — Prime Hours</a>
+                      <div class="cart-item-sub">
+                        <span>Downtown Dubai</span>
+                        <span>•</span>
+                        <span>Instant Mobile Voucher</span>
+                      </div>
+                    </div>
+                    <button type="button" class="cart-remove-btn" title="Remove item" aria-label="Remove item">
+                      <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                    </button>
+                  </div>
+
+                  <div class="cart-meta-strip">
+                    <span class="cart-meta-item">
+                      <span class="material-symbols-outlined">calendar_today</span>
+                      Date: <strong>Dec 07, 2026</strong>
+                    </span>
+                    <span class="cart-meta-item">
+                      <span class="material-symbols-outlined">schedule</span>
+                      Slot: <strong>05:00 PM (Sunset)</strong>
+                    </span>
+                    <span class="cart-meta-item">
+                      <span class="material-symbols-outlined">bolt</span>
+                      <strong>Instant confirmation</strong>
+                    </span>
+                  </div>
+
+                  <div class="cart-item-footer">
+                    <div class="stepper-group">
+                      <div class="td-stepper">
+                        <span class="td-stepper-label">Adults</span>
+                        <button type="button" class="step-btn" data-type="adults" data-delta="-1" aria-label="Decrease adults">−</button>
+                        <span class="td-stepper-val" data-val="adults">2</span>
+                        <button type="button" class="step-btn" data-type="adults" data-delta="1" aria-label="Increase adults">+</button>
+                      </div>
+
+                      <div class="td-stepper">
+                        <span class="td-stepper-label">Children</span>
+                        <button type="button" class="step-btn" data-type="children" data-delta="-1" aria-label="Decrease children">−</button>
+                        <span class="td-stepper-val" data-val="children">0</span>
+                        <button type="button" class="step-btn" data-type="children" data-delta="1" aria-label="Increase children">+</button>
+                      </div>
+                    </div>
+
+                    <div class="cart-item-price">
+                      <span class="unit-note">AED 189 / adult · AED 139 / child</span>
+                      <span class="amount">AED <span class="item-total">378.00</span></span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+            </div>
+
+            <!-- Empty Cart Fallback -->
+            <div class="empty-cart-box" id="emptyCartBox">
+              <div class="empty-cart-icon">
+                <span class="material-symbols-outlined" style="font-size:28px;">shopping_bag</span>
+              </div>
+              <h4>Your travel cart is empty</h4>
+              <p>Looks like you haven’t added any tours, attractions, or transfers yet.</p>
+              <a href="#" class="btn" style="margin-top:0.5rem;">Browse Dubai Tours</a>
+            </div>
+          </div>
+
+          <!-- Trust Badges Well -->
+          <div class="tb-trust-well">
+            <div class="trust-pill">
+              <div class="trust-pill-icon">
+                <span class="material-symbols-outlined">verified_user</span>
+              </div>
+              <div>
+                <strong>Best Price Guarantee</strong>
+                <span>Direct operator rates with zero hidden booking fees.</span>
+              </div>
+            </div>
+
+            <div class="trust-pill">
+              <div class="trust-pill-icon">
+                <span class="material-symbols-outlined">event_available</span>
+              </div>
+              <div>
+                <strong>Flexible Rescheduling</strong>
+                <span>Free date changes up to 24 hours before departure.</span>
+              </div>
+            </div>
+
+            <div class="trust-pill">
+              <div class="trust-pill-icon">
+                <span class="material-symbols-outlined">support_agent</span>
+              </div>
+              <div>
+                <strong>24/7 Local Concierge</strong>
+                <span>On-ground Dubai support via WhatsApp &amp; phone.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT SIDEBAR: Timer, Promo Code & Price Breakdown -->
+        <aside class="tb-aside">
+
+          <!-- Hold Timer Card (Matches .tb-timer-card) -->
+          <div class="tb-aside-card tb-timer-card">
+            <div class="tb-timer-top">
+              <span class="tb-timer-label">
+                <span class="tb-timer-dot"></span>
+                Rates reserved for
+              </span>
+              <span class="tb-timer-clock" id="holdClock">14:59</span>
+            </div>
+            <div class="tb-timer-bar">
+              <span id="holdBar" style="width: 100%;"></span>
+            </div>
+            <p class="tb-timer-note">Complete checkout before the timer expires to lock in live availability.</p>
+          </div>
+
+          <!-- Promo Code Card (Matches .tb-promo) -->
+          <div class="tb-aside-card">
+            <div class="tb-promo-title">
+              <span class="material-symbols-outlined" style="font-size:18px; color:#2563eb;">sell</span>
+              Promo or Voucher Code
+            </div>
+            <form class="tb-promo" id="promoForm">
+              <input type="text" id="promoInput" placeholder="TRY: NGK10" aria-label="Promo code" />
+              <button type="submit" class="btn btn-outline">Apply</button>
+            </form>
+            <p class="promo-feedback" id="promoFeedback"></p>
+          </div>
+
+          <!-- Order Summary Card -->
+          <div class="tb-aside-card">
+            <div class="tb-summary-head">
+              <h2>Order Summary</h2>
+              <span class="total">AED <span id="headTotal">1,084.65</span></span>
+            </div>
+
+            <div class="tb-line">
+              <span>Subtotal (<span id="summaryGuests">5</span> guests)</span>
+              <span>AED <span id="subtotalVal">1,033.00</span></span>
+            </div>
+
+            <div class="tb-line discount" id="discountRow" style="display:none;">
+              <span>Promo Discount (<span id="appliedCodeLabel">NGK10</span>)</span>
+              <span>− AED <span id="discountVal">0.00</span></span>
+            </div>
+
+            <div class="tb-line">
+              <span>UAE VAT (5%)</span>
+              <span>AED <span id="vatVal">51.65</span></span>
+            </div>
+
+            <div class="tb-line">
+              <span>Booking &amp; Service Fee</span>
+              <span style="color:#059669;">FREE</span>
+            </div>
+
+            <div class="tb-line total">
+              <span>Total Payable</span>
+              <span>AED <span id="grandTotalVal">1,084.65</span></span>
+            </div>
+
+            <button type="button" class="btn tb-submit" id="checkoutBtn">
+              Proceed to Checkout
+              <span class="material-symbols-outlined" style="font-size:18px;">arrow_forward</span>
+            </button>
+
+            <div class="tb-secure-note">
+              <span class="material-symbols-outlined">lock</span>
+              256-bit SSL encrypted checkout · Instant e-tickets
+            </div>
+          </div>
+
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="ft">
+    <div class="ft-bottom">
+      <div class="container">
+        <p class="ft-copy">© 2026 <b>NGK Tours</b>. All rights reserved.</p>
+        <ul class="ft-legal">
+          <li><a href="#">Privacy Policy</a></li>
+          <li><a href="#">Terms &amp; Conditions</a></li>
+          <li><a href="#">Cancellation Policy</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+
+  <!-- INTERACTIVE CART LOGIC -->
+  <script>
+    (function () {
+      const cartList = document.getElementById('cartList');
+      const emptyCartBox = document.getElementById('emptyCartBox');
+      const clearCartBtn = document.getElementById('clearCartBtn');
+      const checkoutBtn = document.getElementById('checkoutBtn');
+
+      const headerBadge = document.getElementById('headerBadge');
+      const headerItemCount = document.getElementById('headerItemCount');
+      const cartSubtitle = document.getElementById('cartSubtitle');
+
+      const summaryGuests = document.getElementById('summaryGuests');
+      const subtotalVal = document.getElementById('subtotalVal');
+      const discountRow = document.getElementById('discountRow');
+      const appliedCodeLabel = document.getElementById('appliedCodeLabel');
+      const discountVal = document.getElementById('discountVal');
+      const vatVal = document.getElementById('vatVal');
+      const grandTotalVal = document.getElementById('grandTotalVal');
+      const headTotal = document.getElementById('headTotal');
+
+      const promoForm = document.getElementById('promoForm');
+      const promoInput = document.getElementById('promoInput');
+      const promoFeedback = document.getElementById('promoFeedback');
+
+      let discountRate = 0;
+
+      function formatMoney(num) {
+        return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function recalculateCart() {
+        const items = Array.from(cartList.querySelectorAll('.cart-item'));
+        let subtotal = 0;
+        let totalGuests = 0;
+
+        items.forEach((item) => {
+          const adultPrice = parseFloat(item.dataset.adultPrice);
+          const childPrice = parseFloat(item.dataset.childPrice);
+          const adults = parseInt(item.querySelector('[data-val="adults"]').textContent, 10);
+          const children = parseInt(item.querySelector('[data-val="children"]').textContent, 10);
+
+          const itemSum = (adults * adultPrice) + (children * childPrice);
+          item.querySelector('.item-total').textContent = formatMoney(itemSum);
+
+          // Disable minus buttons at minimum bounds
+          item.querySelector('[data-type="adults"][data-delta="-1"]').disabled = adults <= 1;
+          item.querySelector('[data-type="children"][data-delta="-1"]').disabled = children <= 0;
+
+          subtotal += itemSum;
+          totalGuests += (adults + children);
+        });
+
+        const count = items.length;
+        headerBadge.textContent = count;
+        headerItemCount.textContent = count;
+        cartSubtitle.textContent = count === 1
+          ? '1 experience ready for checkout'
+          : `${count} experiences ready for checkout`;
+
+        if (count === 0) {
+          cartList.style.display = 'none';
+          emptyCartBox.style.display = 'flex';
+          clearCartBtn.style.display = 'none';
+          checkoutBtn.disabled = true;
+        } else {
+          cartList.style.display = 'flex';
+          emptyCartBox.style.display = 'none';
+          clearCartBtn.style.display = 'inline-flex';
+          checkoutBtn.disabled = false;
+        }
+
+        const discount = subtotal * discountRate;
+        const discountedSubtotal = subtotal - discount;
+        const vat = discountedSubtotal * 0.05;
+        const grandTotal = discountedSubtotal + vat;
+
+        summaryGuests.textContent = totalGuests;
+        subtotalVal.textContent = formatMoney(subtotal);
+
+        if (discountRate > 0 && subtotal > 0) {
+          discountRow.style.display = 'flex';
+          discountVal.textContent = formatMoney(discount);
+        } else {
+          discountRow.style.display = 'none';
+        }
+
+        vatVal.textContent = formatMoney(vat);
+        grandTotalVal.textContent = formatMoney(grandTotal);
+        headTotal.textContent = formatMoney(grandTotal);
+      }
+
+      // Guest stepper & remove item delegation
+      cartList.addEventListener('click', (e) => {
+        const stepBtn = e.target.closest('.step-btn');
+        if (stepBtn) {
+          const item = stepBtn.closest('.cart-item');
+          const type = stepBtn.dataset.type;
+          const delta = parseInt(stepBtn.dataset.delta, 10);
+          const valEl = item.querySelector(`[data-val="${type}"]`);
+          const current = parseInt(valEl.textContent, 10);
+          const min = type === 'adults' ? 1 : 0;
+          valEl.textContent = Math.max(min, current + delta);
+          recalculateCart();
+          return;
+        }
+
+        const removeBtn = e.target.closest('.cart-remove-btn');
+        if (removeBtn) {
+          removeBtn.closest('.cart-item').remove();
+          recalculateCart();
+        }
+      });
+
+      // Clear all items
+      clearCartBtn.addEventListener('click', () => {
+        cartList.innerHTML = '';
+        recalculateCart();
+      });
+
+      // Promo code handler
+      promoForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const code = promoInput.value.trim().toUpperCase();
+        if (code === 'NGK10' || code === 'DUBAI10') {
+          discountRate = 0.10;
+          appliedCodeLabel.textContent = code;
+          promoFeedback.textContent = `Code "${code}" applied — 10% off your booking!`;
+          promoFeedback.className = 'promo-feedback is-success';
+        } else {
+          discountRate = 0;
+          promoFeedback.textContent = 'Invalid promo code. Try "NGK10" for 10% off.';
+          promoFeedback.className = 'promo-feedback is-error';
+        }
+        recalculateCart();
+      });
+
+      // 15-minute reservation hold countdown
+      let secondsLeft = 15 * 60 - 1;
+      const totalSeconds = 15 * 60;
+      const holdClock = document.getElementById('holdClock');
+      const holdBar = document.getElementById('holdBar');
+
+      setInterval(() => {
+        if (secondsLeft <= 0) return;
+        secondsLeft--;
+        const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+        const secs = String(secondsLeft % 60).padStart(2, '0');
+        holdClock.textContent = `${mins}:${secs}`;
+        holdBar.style.width = `${(secondsLeft / totalSeconds) * 100}%`;
+      }, 1000);
+
+      recalculateCart();
+    })();
+  </script>
+</body>
+</html>

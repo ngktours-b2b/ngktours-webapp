@@ -1,0 +1,89 @@
+---
+description: Permanent Next.js, React, CSS, multi-category, and full-stack transition architecture rules for NGK Tours
+alwaysApply: true
+---
+
+# NGK Tours — Project Architecture
+
+## Current vs. Planned Architecture
+
+- **Implemented today (frontend-only)**: Static mock catalogs (`src/data/mock/`) and client-side `localStorage` (`src/services/*/storage.ts`) power all current funnels. Do not fabricate or assume live backend endpoints, databases, or auth guards exist today.
+- **Planned (full-stack phase)**: Backend services, database persistence, authentication, payment gateway, and supplier integrations will be introduced progressively.
+- **Requires approval first**: Do not lock the codebase into an unapproved database, backend framework, hosting provider, authentication provider, or API architecture. Follow approved architectural decisions and update `AGENTS.md` when they are adopted.
+- **Inspect first & avoid overengineering**: Read existing routes, components, types, and styles before proposing changes. Prefer simple, direct implementations matching existing patterns.
+
+## Frontend-to-Full-Stack Transition
+
+- Treat mock data and `localStorage`-based **business persistence** as temporary frontend-only implementations:
+  - Mock business data will progressively be replaced by database-backed data and supplier APIs.
+  - `localStorage`-based business persistence (cart, booking sessions, bookings) will progressively be replaced by server-side persistence.
+- Browser storage may remain for harmless UI preferences and temporary non-critical state (e.g., currency/language selection, local UI toggles).
+- Never remove working frontend functionality before its backend replacement is implemented and tested.
+
+## Backend Architecture Principles (Planned Phase)
+
+When implementing approved backend modules:
+- Keep database access strictly server-side behind defined API/service contracts between frontend and backend.
+- Enforce authentication, authorization, and validation of prices, availability, bookings, and payment status on the server.
+- Isolate external supplier integrations behind dedicated adapter/service layers.
+- Use type-safe data contracts and structured server-side error handling and logging.
+
+## Shared vs. Category-Specific Business Logic
+
+- **Shared infrastructure**: Authentication, database access, API utilities, payments, logging, and common commerce/checkout infrastructure.
+- **Category-specific business logic**: Keep Tours, Hotels (`NGK-hotels`), Transfers, Packages, and future categories separate. Do not force their pricing, availability, occupancy, passenger, or booking rules into a single generic implementation.
+
+## Next.js App Router Conventions
+
+- Consult the installed Next.js documentation in `node_modules/next/dist/docs/` before writing framework-specific code.
+- Keep `src/app/` route files focused on route-level CSS imports, metadata (`metadata` / `generateMetadata`), rendering/caching directives, and wiring data into components.
+- Treat `params` and `searchParams` as `Promise<...>` and `await` them in async Server Components. Place `<Suspense fallback={<...Skeleton />}>` boundaries according to Next.js 16 rendering and Cache Components requirements.
+- Use `generateStaticParams` when appropriate for the data source and rendering strategy (e.g., static mock or cacheable catalogs), not as a mandatory requirement for every dynamic detail route.
+- Provide `loading.tsx` (using `src/components/ui/PageSkeletons.tsx`) and `not-found.tsx` for dynamic detail segments.
+- Preserve `export const instant = false;` on layouts wrapping interactive booking/invoice context providers.
+- Use `next/link`, `next/image`, and `src/lib/<category>/paths.ts` helpers for internal category URLs.
+
+## Server vs. Client Components
+
+- Default to **Server Components** for layouts, pages, static sections, and detail shells.
+- Add `"use client"` only at interactive boundaries (search/filter controllers, booking forms, sidebars, carousels, date pickers, modals, cart/booking providers).
+- Never read `window.localStorage` during SSR or initial render; gate client-only storage reads with `useIsClient()` (`src/lib/use-is-client.ts`).
+
+## Component Organization & Reusability (DRY)
+
+- **Shared UI primitives (`src/components/ui/`)**: Domain-agnostic controls (`MaterialIcon`, `Modal`, `DatePicker`, `DateRangePicker`, `CountryCodeSelect`, `NationalitySelect`, `Skeleton`, `PageSkeletons`).
+- **Global chrome (`src/components/layout/`)**: `SiteShell`, `SiteHeader`, `SiteFooter`, `FindBookingModal`.
+- **Cross-category commerce (`src/components/cart/`, `src/components/checkout/`)**: Unified cart, travellers, payment, and unified invoice views.
+- **Home (`src/components/home/`)**: Hero, home search panels (`home/search/`), and featured home sections.
+- **Category components (`src/components/<category>/`)**: Domain-specific search clients, filters, result cards, detail content, booking sidebars/forms/summaries, and invoice views.
+- Reuse existing shared components (`ProductDetailPageShell`, `TourMasonryGallery`, `BookingHoldTimer`, `PageSkeletons`) instead of duplicating implementations. Extract shared components only when two or more categories genuinely share the same behavior.
+
+## CSS Architecture (Shared vs. Category-Specific)
+
+- Follow the two-tier structure in `src/styles/ARCHITECTURE.md`:
+  - `src/styles/common/` — Design tokens (`tokens/variables.css`), typography, layout chrome, UI primitives, and generic funnel stylesheets (`category-hub.css`, `category-search.css`, `funnel-filters.css`, `masonry-gallery.css`, `category-detail.css`, `price-card.css`, `booking-summary.css`, `booking.css`, `invoice.css`).
+  - `src/styles/categories/<category>/` — Only genuine visual differences unique to that category.
+  - `src/styles/pages/` — Page-specific CSS (`home/`, `cart/`).
+- Keep `src/app/globals.css` minimal; import funnel-stage and category CSS per route in `page.tsx` or `layout.tsx`.
+- New categories must inherit shared funnel styling via generic classes (`.hub-page`, `.search-page`, `.detail-page`, `.price-card`, `.booking-page`, `.invoice-page`).
+
+## Folder & Naming Conventions
+
+- **Domain layers**: Keep clean separation across `src/types/<domain>.ts`, `src/data/mock/<domain>/`, `src/lib/<domain>/` (pure logic: `paths.ts`, `pricing.ts`, `catalog-query.ts`, `search-url.ts`, `booking-store.tsx`), `src/services/<domain>/` (`catalog.ts`, `booking.ts`, `storage.ts`, `index.ts`), and `src/components/<domain>/`.
+- **Naming**:
+  - React components: `PascalCase.tsx`; interactive route shells: `*Client.tsx`.
+  - Utilities, services, types, and CSS files: `kebab-case` (or `camelCase` matching existing `src/data/mock/featured*.ts`).
+  - Route segments: follow existing App Router paths (`/tours`, `/packages`, `/NGK-hotels`, `/transfers`, `/cart`, `/checkout/*`, `/invoice/*`).
+
+## Scalable Multi-Category Pattern
+
+Apply a consistent 4-stage funnel across **Tours, Hotels (`NGK-hotels`), Transfers, Packages**, and future funnels such as **Stays** and **Cars**:
+
+1. **Hub** (`/<category>/page.tsx`) — Hero search form + popular carousel.
+2. **Search** (`/<category>/search/page.tsx`) — URL-driven search params + filter sidebar + result cards.
+3. **Detail** (`/<category>/[slug]/page.tsx`) — Breadcrumb + gallery + content + booking/add-to-cart sidebar (`notFound()`, plus `generateStaticParams` when appropriate for the data source).
+4. **Booking / Checkout & Invoice** — Integrate with unified `/cart` -> `/checkout/travellers` -> `/checkout/payment` -> `/invoice/[code]` (and per-category `/<category>/booking/[sessionId]` + `/invoice/<category>/[code]` where required).
+
+When adding Stays, Cars, or another travel vertical:
+- Mirror the existing domain slice (`types/`, `data/mock/`, `lib/`, `services/`, `components/`, `app/`).
+- Reuse `src/styles/common/*`, `src/components/ui/*`, `CartProvider`, and `src/services/cart/*` rather than duplicating cart, checkout, gallery, or filter infrastructure.

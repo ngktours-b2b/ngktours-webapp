@@ -1,0 +1,100 @@
+---
+description: Permanent TypeScript, React, CSS, security, data integrity, testing, and quality standards for NGK Tours
+alwaysApply: true
+---
+
+# NGK Tours — Development & Quality Standards
+
+## Change Control & Regression Prevention
+
+- **Preserve existing UI**: Never redesign existing layouts, visual styling, or user flows unless explicitly requested.
+- **Protect business rules**: Never modify pricing formulas, promo codes, tax/VAT rates, hold timers, or booking state transitions without explicit authorization.
+- **Refactor safely**: Preserve all existing functionality, URLs, query parameter formats, and active storage keys when refactoring.
+- **Work in small, controlled phases**: Keep each change scoped, inspect affected files before editing, and avoid mixing unrelated refactors with feature work.
+- **No unnecessary dependencies**: Do not install new npm packages unless explicitly approved; use built-in platform APIs and existing project utilities.
+
+## TypeScript Best Practices
+
+- Respect `"strict": true` in `tsconfig.json`. Never use `any` or suppress errors with `@ts-ignore` / `@ts-expect-error`.
+- Define and reuse domain models in `src/types/`; keep component props and service contracts explicitly typed.
+- Use the `@/*` path alias for imports from `src/` (relative imports are fine for sibling files in the same folder).
+- Validate and narrow untrusted data (URL `searchParams`, request payloads, supplier responses, `JSON.parse` from storage, numeric inputs) with safe defaults and bounds.
+
+## React Best Practices
+
+- Use functional components and standard React 19 hooks cleanly.
+- Use `useEffect` for legitimate synchronization with external systems (DOM measurements, browser listeners, subscriptions, timers), and always return cleanup functions. Avoid calling `setState` inside `useEffect` merely to detect client hydration or derive state from props; use `useIsClient()` for client gating and compute derived values directly or with `useMemo`.
+- Guard context hooks (`useCart`, booking store hooks) with explicit errors when called outside their provider.
+
+## CSS Maintainability & Responsive Design
+
+- Reuse design tokens (`--color-*`, spacing, radii, shadows) from `src/styles/common/tokens/variables.css` instead of hardcoding duplicate values.
+- Prefer existing shared utility/funnel classes over adding redundant selectors. Avoid `!important` and inline styles except for dynamic runtime values (e.g., measured tab indicator coordinates).
+- Verify responsive behavior across mobile, tablet, and desktop viewports — including horizontal carousels, filter sidebars, booking summaries, and mobile sticky price bars — without introducing horizontal page overflow.
+
+## Accessibility
+
+- Use semantic HTML (`<header>`, `<nav>`, `<main>`, `<section>`, `<article>`, `<button>`, `<a>`). Never use clickable `<div>` elements for actions or navigation.
+- Provide `aria-label` on icon-only buttons and landmark navs (e.g., breadcrumbs with `aria-current="page"`), `aria-hidden` on decorative SVGs/overlays, and proper `<label htmlFor>` associations on form controls.
+- Maintain keyboard navigation and focus management in tabs, dropdowns, date pickers, and modals.
+- Provide meaningful `alt` text on content images and `alt=""` on purely decorative images.
+
+## Security Standards
+
+- Keep all secrets, database credentials, supplier API keys/tokens, and payment credentials strictly server-side (environment variables / secret manager); never expose them to client bundles.
+- Enforce authentication and authorization on the server; protect customer bookings, invoices, and personal information from unauthorized access.
+- Validate and sanitize all user and external inputs on the server; apply rate limiting to sensitive operations (auth, booking submission, payment, lookup) where appropriate.
+- Never trust client-submitted prices, totals, discounts, availability, or booking/payment status — recompute and verify authoritatively on the server.
+- Log safely: never log credentials, tokens, payment details, or sensitive personal data.
+
+## Database & Data Integrity
+
+- Keep database access strictly server-side and manage all schema changes through versioned migrations.
+- Enforce relational integrity and query performance with appropriate foreign keys, constraints, and indexes.
+- Wrap related multi-step database writes (e.g., booking creation, inventory/hold updates, payment recording) in transactions.
+- Enforce idempotency and duplicate prevention on booking and payment operations.
+- Preserve immutable/auditable booking and payment history; avoid destructive overwrites of completed records.
+- Apply consistent server-side validation and structured error handling across all persistence operations.
+
+## API & Supplier Integration
+
+- Isolate external supplier integrations behind dedicated adapters/service layers and keep supplier credentials strictly server-side.
+- Normalize external supplier payloads into internal TypeScript models before exposing them to application logic or UI.
+- Handle timeouts, network failures, and malformed supplier responses gracefully with clear fallback/error states.
+- Explicitly distinguish live availability/quote results from confirmed bookings.
+- Use safe retry strategies (e.g., bounded retries on idempotent reads only; never blindly retry non-idempotent booking or payment mutations without idempotency guarantees).
+
+## Error Handling & Browser Storage Resilience
+
+- Current frontend-only `window.localStorage` persistence is temporary; wrap all browser storage reads/writes in `typeof window !== "undefined"` checks and `try/catch` blocks so private browsing, quota limits, or corrupted JSON never crash the UI.
+- Never treat browser storage as the permanent source of truth for bookings, payments, or customer records; transition critical business state to server-side persistence as backend modules are introduced.
+- Use `notFound()` for unknown slugs and render clear empty/expired-session recovery states on booking, cart, checkout, and invoice pages.
+- Validate required form fields (lead guest, travellers, dates, promo codes) with clear inline feedback before advancing funnel steps.
+
+## Performance Optimization
+
+- Use `next/image` with accurate `sizes` attributes; set `priority` only on above-the-fold hero images.
+- Keep route bundles lean by importing only route-needed CSS and keeping non-interactive markup in Server Components.
+- Avoid eagerly mounting hidden heavy panels (follow the lazy-mount pattern in `HeroSection.tsx`).
+
+## Testing, Validation & Build Verification
+
+Before completing any code change:
+1. Run `npm run lint` and fix all ESLint errors and warnings introduced by the change.
+2. Run `npm run build` to verify TypeScript compilation, Next.js 16 rendering/bundling, and Turbopack CSS compilation succeed cleanly.
+3. Manually verify affected routes and user flows (including responsive layout and empty/error states) whenever UI or funnel logic changes.
+
+As automated testing is introduced for full-stack development, cover:
+- Unit tests for pricing, taxes, discounts, and business calculations.
+- Integration tests for database and API operations.
+- Authentication and authorization tests.
+- Booking and payment lifecycle tests (including idempotency).
+- Supplier failure, timeout, and recovery tests.
+- End-to-end tests for critical booking and checkout workflows.
+
+## Final Reporting
+
+At the end of every task, concisely report:
+- Exact files created, modified, or deleted (and confirm if no application source files were touched when doing documentation/config work).
+- Commands executed (`npm run lint`, `npm run build`, etc.) and their results.
+- Any remaining risks, follow-ups, or unverified areas.

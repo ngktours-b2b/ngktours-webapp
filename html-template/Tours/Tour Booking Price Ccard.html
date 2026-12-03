@@ -1,0 +1,339 @@
+<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tour Booking Price Card</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .custom-shadow {
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.08), 0 4px 12px -2px rgba(0, 0, 0, 0.04);
+        }
+        .interactive-transition {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex items-center justify-center p-3 sm:p-6">
+
+    <!-- Main Widget Container - Compact & Refined -->
+    <div class="w-full max-w-sm bg-white rounded-2xl custom-shadow overflow-hidden border border-slate-100 interactive-transition">
+        
+        <!-- Header & Dynamic Split Starting Price Section -->
+        <div class="p-4 sm:p-5 pb-4 border-b border-slate-100 bg-gradient-to-b from-slate-50/50 to-white">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-semibold tracking-wider text-indigo-600 uppercase bg-indigo-50 px-2 py-0.5 rounded-full">
+                    <i class="fa-solid fa-fire text-amber-500 mr-1"></i> Best Value
+                </span>
+                <span class="text-[11px] text-slate-400 font-medium"><i class="fa-regular fa-clock mr-1"></i> 4 Hours</span>
+            </div>
+
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 mb-3">Scenic Panorama & City Highlights</h1>
+
+            <!-- Elegant Split Starting Prices Box (Compact) -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-100/80 p-1 rounded-xl border border-slate-200/60">
+                <!-- Adult Starting Price -->
+                <div class="bg-white p-2.5 rounded-lg shadow-sm border border-slate-200/50 flex flex-col items-center text-center">
+                    <span class="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-0.5">Adult (18+)</span>
+                    <div class="text-slate-900 font-bold text-xs sm:text-sm">
+                        <span class="text-[10px] text-slate-500 font-normal">From</span> USD 189
+                    </div>
+                </div>
+                <!-- Child Starting Price -->
+                <div class="bg-white p-2.5 rounded-lg shadow-sm border border-slate-200/50 flex flex-col items-center text-center">
+                    <span class="text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-0.5">Child (2-17)</span>
+                    <div class="text-slate-900 font-bold text-xs sm:text-sm">
+                        <span class="text-[10px] text-slate-500 font-normal">From</span> USD 129
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Booking Form Section (Compact Padding & Tighter Spacing) -->
+        <div class="p-4 sm:p-5 space-y-3.5">
+            
+            <!-- Date Picker -->
+            <div>
+                <label class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">Start Date</label>
+                <div class="relative">
+                    <input type="date" id="tour-date" class="w-full pl-3.5 pr-9 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-slate-800 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white interactive-transition cursor-pointer">
+                    <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
+                        <i class="fa-regular fa-calendar-days text-sm"></i>
+                    </div>
+                </div>
+                <p class="text-[10px] text-slate-400 mt-1">Only available departure dates can be chosen.</p>
+            </div>
+
+            <!-- Participants Selectors (With both +/- buttons and Direct Dropdown Selectors) -->
+            <div class="space-y-2.5">
+                <!-- Adults Row -->
+                <div class="p-3 bg-slate-50/80 rounded-xl border border-slate-200/70 hover:border-slate-300 interactive-transition flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-slate-800">Adults</div>
+                        <div class="text-[11px] text-slate-400">Age 18+ · <span class="text-indigo-600 font-semibold">$189</span></div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <!-- Direct Dropdown Selector -->
+                        <select id="adults-select" onchange="onDropdownChange('adults', this.value)" class="bg-white border border-slate-200 text-slate-800 text-xs font-semibold rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer shadow-sm">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6">6</option>
+                            <option value="7">7</option>
+                            <option value="8">8</option>
+                        </select>
+                        <!-- Increment / Decrement Buttons -->
+                        <div class="flex items-center space-x-1 border-l border-slate-200 pl-2">
+                            <button type="button" onclick="adjustCount('adults', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 interactive-transition shadow-sm">
+                                <i class="fa-solid fa-minus text-[10px]"></i>
+                            </button>
+                            <button type="button" onclick="adjustCount('adults', 1)" class="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 interactive-transition shadow-sm">
+                                <i class="fa-solid fa-plus text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Children Row -->
+                <div class="p-3 bg-slate-50/80 rounded-xl border border-slate-200/70 hover:border-slate-300 interactive-transition flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-bold text-slate-800">Children</div>
+                        <div class="text-[11px] text-slate-400">Age 2-17 · <span class="text-indigo-600 font-semibold">$129</span></div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <!-- Direct Dropdown Selector -->
+                        <select id="children-select" onchange="onDropdownChange('children', this.value)" class="bg-white border border-slate-200 text-slate-800 text-xs font-semibold rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer shadow-sm">
+                            <option value="0">0</option>
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6">6</option>
+                        </select>
+                        <!-- Increment / Decrement Buttons -->
+                        <div class="flex items-center space-x-1 border-l border-slate-200 pl-2">
+                            <button type="button" onclick="adjustCount('children', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 interactive-transition shadow-sm">
+                                <i class="fa-solid fa-minus text-[10px]"></i>
+                            </button>
+                            <button type="button" onclick="adjustCount('children', 1)" class="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 interactive-transition shadow-sm">
+                                <i class="fa-solid fa-plus text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Accordion Section for Complete Price Breakdown Summary -->
+            <div class="border border-slate-200/80 rounded-xl overflow-hidden bg-slate-50/50">
+                <button type="button" onclick="toggleAccordion()" class="w-full px-3.5 py-2.5 flex items-center justify-between text-left text-xs font-semibold text-slate-700 hover:bg-slate-100/70 interactive-transition cursor-pointer">
+                    <span class="flex items-center space-x-2">
+                        <i class="fa-solid fa-receipt text-indigo-500"></i>
+                        <span>View Price Breakdown</span>
+                    </span>
+                    <i id="accordion-icon" class="fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform duration-200"></i>
+                </button>
+                <div id="accordion-content" class="hidden px-3.5 py-2.5 bg-white border-t border-slate-200/60 text-xs space-y-2 text-slate-600">
+                    <div class="flex justify-between items-center" id="breakdown-adults-row">
+                        <span id="breakdown-adults-text">Adults (1 × $189.00)</span>
+                        <span id="breakdown-adults-price" class="font-medium text-slate-800">$189.00</span>
+                    </div>
+                    <div class="flex justify-between items-center hidden" id="breakdown-children-row">
+                        <span id="breakdown-children-text">Children (0 × $129.00)</span>
+                        <span id="breakdown-children-price" class="font-medium text-slate-800">$0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center text-slate-400 pt-1 border-t border-slate-100">
+                        <span>Taxes & Service Fees</span>
+                        <span class="text-emerald-600 font-medium">Included</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Total Price Summary Row -->
+            <div class="pt-1 flex items-center justify-between border-t border-slate-100">
+                <div>
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Amount</span>
+                    <span id="summary-participants" class="text-[11px] font-medium text-slate-500">1 Adult</span>
+                </div>
+                <div class="text-right">
+                    <span id="total-price" class="text-lg sm:text-xl font-black text-slate-900 tracking-tight">USD 189.00</span>
+                </div>
+            </div>
+
+            <!-- Book Now CTA Button -->
+            <button type="button" onclick="handleBooking()" class="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold rounded-xl shadow-md shadow-indigo-500/20 active:scale-[0.98] interactive-transition flex items-center justify-center space-x-2 cursor-pointer">
+                <i class="fa-regular fa-calendar-check text-base"></i>
+                <span class="text-sm tracking-wide">Book Now</span>
+            </button>
+        </div>
+
+        <!-- Dark Feature Footer (Compact) -->
+        <div class="bg-slate-900 px-4 sm:px-5 py-3.5 text-white space-y-2">
+            <div class="flex items-start space-x-2.5">
+                <div class="mt-0.5 text-emerald-400 flex-shrink-0">
+                    <i class="fa-solid fa-circle-check text-xs"></i>
+                </div>
+                <div>
+                    <h4 class="text-xs font-bold text-slate-100">Reserve Now, Pay Later</h4>
+                    <p class="text-[11px] text-slate-400 leading-snug">Secure your spot with flexible reservation.</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2.5 pt-1 border-t border-slate-800 text-slate-300">
+                <i class="fa-solid fa-shield-halved text-[11px] text-indigo-400"></i>
+                <span class="text-[11px]">Free cancellation available</span>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Custom Notification Modal / Message Box -->
+    <div id="msg-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl border border-slate-100 transform scale-95 opacity-0 interactive-transition" id="modal-content">
+            <div class="w-14 h-14 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center mx-auto mb-3 text-xl shadow-inner">
+                <i class="fa-solid fa-check"></i>
+            </div>
+            <h3 class="text-base font-bold text-slate-900 mb-1">Booking Request Ready!</h3>
+            <p id="modal-message" class="text-xs text-slate-500 mb-5 leading-relaxed">Your reservation has been successfully initialized.</p>
+            <button onclick="closeModal()" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs interactive-transition shadow-md">
+                Got it, thanks!
+            </button>
+        </div>
+    </div>
+
+    <!-- JavaScript for Dynamic Calculation & Interactions -->
+    <script>
+        // Pricing constants
+        const ADULT_PRICE = 189.00;
+        const CHILD_PRICE = 129.00;
+
+        // Current state
+        let state = {
+            adults: 1,
+            children: 0,
+            date: ''
+        };
+
+        // Set default date to tomorrow on load
+        window.addEventListener('DOMContentLoaded', () => {
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            const dateStr = tomorrow.toISOString().split('T')[0];
+            document.getElementById('tour-date').value = dateStr;
+            state.date = dateStr;
+            updateDisplay();
+        });
+
+        // Adjust counts via +/- buttons
+        function adjustCount(type, delta) {
+            if (type === 'adults') {
+                state.adults = Math.max(1, Math.min(8, state.adults + delta));
+                document.getElementById('adults-select').value = state.adults;
+            } else if (type === 'children') {
+                state.children = Math.max(0, Math.min(6, state.children + delta));
+                document.getElementById('children-select').value = state.children;
+            }
+            updateDisplay();
+        }
+
+        // Adjust counts via dropdown selection
+        function onDropdownChange(type, value) {
+            if (type === 'adults') {
+                state.adults = parseInt(value, 10);
+            } else if (type === 'children') {
+                state.children = parseInt(value, 10);
+            }
+            updateDisplay();
+        }
+
+        // Toggle Accordion for Price Breakdown
+        function toggleAccordion() {
+            const content = document.getElementById('accordion-content');
+            const icon = document.getElementById('accordion-icon');
+            content.classList.toggle('hidden');
+            icon.classList.toggle('rotate-180');
+        }
+
+        // Update UI elements based on state
+        function updateDisplay() {
+            // Update dropdown values just in case
+            document.getElementById('adults-select').value = state.adults;
+            document.getElementById('children-select').value = state.children;
+
+            // Calculate totals
+            const adultTotal = state.adults * ADULT_PRICE;
+            const childTotal = state.children * CHILD_PRICE;
+            const total = adultTotal + childTotal;
+
+            // Update main total display
+            document.getElementById('total-price').textContent = `USD ${total.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+            // Format summary participants text
+            let parts = [];
+            if (state.adults > 0) {
+                parts.push(`${state.adults} Adult${state.adults > 1 ? 's' : ''}`);
+            }
+            if (state.children > 0) {
+                parts.push(`${state.children} Child${state.children > 1 ? 'ren' : ''}`);
+            }
+            document.getElementById('summary-participants').textContent = parts.join(', ');
+
+            // Update breakdown items
+            document.getElementById('breakdown-adults-text').textContent = `Adults (${state.adults} × $${ADULT_PRICE.toFixed(2)})`;
+            document.getElementById('breakdown-adults-price').textContent = `$${adultTotal.toFixed(2)}`;
+
+            const childRow = document.getElementById('breakdown-children-row');
+            if (state.children > 0) {
+                childRow.classList.remove('hidden');
+                document.getElementById('breakdown-children-text').textContent = `Children (${state.children} × $${CHILD_PRICE.toFixed(2)})`;
+                document.getElementById('breakdown-children-price').textContent = `$${childTotal.toFixed(2)}`;
+            } else {
+                childRow.classList.add('hidden');
+            }
+        }
+
+        // Handle booking action
+        function handleBooking() {
+            const selectedDate = document.getElementById('tour-date').value || 'Unspecified date';
+            const totalStr = document.getElementById('total-price').textContent;
+            const summaryStr = document.getElementById('summary-participants').textContent;
+
+            const message = `You are booking for ${summaryStr} on ${selectedDate}. Total amount: ${totalStr}. Free cancellation included!`;
+            
+            document.getElementById('modal-message').textContent = message;
+            
+            const modal = document.getElementById('msg-modal');
+            const content = document.getElementById('modal-content');
+            
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => {
+                content.classList.remove('scale-95', 'opacity-0');
+                content.classList.add('scale-100', 'opacity-100');
+            }, 10);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('msg-modal');
+            const content = document.getElementById('modal-content');
+            
+            content.classList.remove('scale-100', 'opacity-100');
+            content.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => {
+                modal.classList.remove('flex');
+                modal.classList.add('hidden');
+            }, 200);
+        }
+    </script>
+</body>
+</html>

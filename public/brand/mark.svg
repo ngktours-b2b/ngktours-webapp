@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NGK Tours">
+  <defs>
+    <linearGradient id="g" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#g)"/>
+  <path fill="#fff" d="M18 46V18h6.2L35.5 37V18H42v28h-6.2L24.5 27v19H18z"/>
+  <path d="M14 52c11-3.5 25-3.5 36 0" fill="none" stroke="#BFDBFE" stroke-width="3" stroke-linecap="round"/>
+</svg>
