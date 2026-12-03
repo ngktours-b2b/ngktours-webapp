@@ -13,6 +13,15 @@ NGK Tours (`ngktours.com`) is a multi-category travel discovery and booking web 
 - All cart, booking session, and confirmed booking persistence is simulated client-side via `window.localStorage` in `src/services/*/storage.ts`.
 - Do not assume or invent backend endpoints, database schemas, auth guards, or live provider integrations.
 
+### Approved Infrastructure Decisions (Decided, Not Yet Implemented)
+
+- **Database & backend services**: Supabase (managed Postgres; Auth and Storage to be confirmed).
+- **Hosting & CI/CD**: Vercel, with preview deployments per branch.
+- **Source control**: Git, with the remote hosted on GitHub.
+- **CMS**: Custom admin inside this Next.js app (`/admin`, role-protected), backed by Supabase, for catalog content.
+- **Environment variables**: documented in `.env.example`. Real values live in `.env.local` (local) and the Vercel dashboard (preview and production). `SUPABASE_SERVICE_ROLE_KEY` is server-only and must never use a `NEXT_PUBLIC_` prefix.
+- Until the cutover is approved, cart, checkout, and booking flows continue to use `localStorage`/`sessionStorage` as described above.
+
 ## 3. Technology Stack & Dependencies
 
 Package name: `ngk-web` (`0.1.0`, private).
