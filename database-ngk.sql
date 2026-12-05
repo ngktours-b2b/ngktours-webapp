@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS public.roles (
   scope text NOT NULL DEFAULT 'staff'
     CONSTRAINT roles_scope_chk
       CHECK (scope IN ('staff', 'agent', 'system')),
+  portal text NOT NULL DEFAULT 'cms'
+    CONSTRAINT roles_portal_chk
+      CHECK (portal IN ('cms', 'tms')),
   is_system boolean NOT NULL DEFAULT false,
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -77,6 +80,9 @@ CREATE TABLE IF NOT EXISTS public.roles (
 CREATE INDEX IF NOT EXISTS roles_scope_is_active_idx
   ON public.roles (scope, is_active);
 
+CREATE INDEX IF NOT EXISTS roles_portal_is_active_idx
+  ON public.roles (portal, is_active);
+
 CREATE TABLE IF NOT EXISTS public.permissions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   code text NOT NULL UNIQUE
@@ -85,6 +91,9 @@ CREATE TABLE IF NOT EXISTS public.permissions (
   module text NOT NULL
     CONSTRAINT permissions_module_non_blank_chk
       CHECK (length(btrim(module)) > 0),
+  portal text NOT NULL DEFAULT 'cms'
+    CONSTRAINT permissions_portal_chk
+      CHECK (portal IN ('cms', 'tms')),
   name text NOT NULL
     CONSTRAINT permissions_name_non_blank_chk
       CHECK (length(btrim(name)) > 0),
@@ -94,6 +103,38 @@ CREATE TABLE IF NOT EXISTS public.permissions (
 
 CREATE INDEX IF NOT EXISTS permissions_module_idx
   ON public.permissions (module);
+
+CREATE INDEX IF NOT EXISTS permissions_portal_module_idx
+  ON public.permissions (portal, module);
+
+-- Idempotent upgrade path when tables already exist from an older schema dump.
+ALTER TABLE public.roles
+  ADD COLUMN IF NOT EXISTS portal text NOT NULL DEFAULT 'cms';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'roles_portal_chk'
+  ) THEN
+    ALTER TABLE public.roles
+      ADD CONSTRAINT roles_portal_chk CHECK (portal IN ('cms', 'tms'));
+  END IF;
+END
+$$;
+
+ALTER TABLE public.permissions
+  ADD COLUMN IF NOT EXISTS portal text NOT NULL DEFAULT 'cms';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'permissions_portal_chk'
+  ) THEN
+    ALTER TABLE public.permissions
+      ADD CONSTRAINT permissions_portal_chk CHECK (portal IN ('cms', 'tms'));
+  END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS public.role_permissions (
   role_id uuid NOT NULL REFERENCES public.roles(id) ON DELETE CASCADE,
@@ -1855,44 +1896,46 @@ CREATE POLICY audit_logs_select_auditor
 
 -- Phase 2 Migration 04: Idempotent RBAC Seed (6 Initial Roles, 19 Initial Permissions)
 
-INSERT INTO public.roles (slug, name, description, scope, is_system, is_active)
+INSERT INTO public.roles (slug, name, description, scope, portal, is_system, is_active)
 VALUES
-  ('super_admin', 'Super Admin', 'Unrestricted system governance, RBAC, and operations access.', 'system', true, true),
-  ('admin', 'Admin', 'Staff administration, CMS, TMS, B2B agents, and ERP reporting.', 'staff', true, true),
-  ('content_manager', 'Content Manager', 'CMS pages, content, media, SEO, navigation, and blog management.', 'staff', true, true),
-  ('operations_staff', 'Operations Staff', 'TMS catalog management for tours, packages, hotels, and transfers.', 'staff', true, true),
-  ('finance_staff', 'Finance Staff', 'ERP financial reports and accounting records management.', 'staff', true, true),
-  ('agent_manager', 'Agent Manager', 'B2B travel agency partner onboarding and management.', 'staff', true, true)
+  ('super_admin', 'Super Admin', 'Unrestricted system governance, RBAC, and operations access.', 'system', 'cms', true, true),
+  ('admin', 'Admin', 'Staff administration, CMS, TMS, B2B agents, and ERP reporting.', 'staff', 'cms', true, true),
+  ('content_manager', 'Content Manager', 'CMS pages, content, media, SEO, navigation, and blog management.', 'staff', 'cms', true, true),
+  ('operations_staff', 'Operations Staff', 'TMS catalog management for tours, packages, hotels, and transfers.', 'staff', 'tms', true, true),
+  ('finance_staff', 'Finance Staff', 'ERP financial reports and accounting records management.', 'staff', 'tms', true, true),
+  ('agent_manager', 'Agent Manager', 'B2B travel agency partner onboarding and management.', 'staff', 'tms', true, true)
 ON CONFLICT (slug) DO UPDATE
   SET name = EXCLUDED.name,
       description = EXCLUDED.description,
       scope = EXCLUDED.scope,
+      portal = EXCLUDED.portal,
       is_system = EXCLUDED.is_system,
       is_active = EXCLUDED.is_active;
 
-INSERT INTO public.permissions (code, module, name, description)
+INSERT INTO public.permissions (code, module, portal, name, description)
 VALUES
-  ('dashboard.view', 'dashboard', 'View Dashboard', 'Access the internal admin dashboard.'),
-  ('users.read', 'users', 'Read Staff Users', 'View internal staff user directory and assigned roles.'),
-  ('users.manage', 'users', 'Manage Staff Users', 'Manage eligible internal staff profiles and role assignments.'),
-  ('roles.read', 'roles', 'Read Roles & Permissions', 'View roles and permission mappings.'),
-  ('roles.manage', 'roles', 'Manage Roles & Permissions', 'Create, modify, and delete custom roles and manage role permissions.'),
-  ('audit.read', 'audit', 'Read Audit Logs', 'Inspect immutable administrative audit trail records.'),
-  ('cms.pages.manage', 'cms', 'Manage CMS Pages', 'Create and update CMS landing and static pages.'),
-  ('cms.content.manage', 'cms', 'Manage CMS Content', 'Manage structured site content blocks and banners.'),
-  ('cms.media.manage', 'cms', 'Manage CMS Media', 'Upload, organize, and manage media assets.'),
-  ('cms.seo.manage', 'cms', 'Manage SEO Metadata', 'Configure SEO metadata, canonical URLs, and OpenGraph tags.'),
-  ('cms.navigation.manage', 'cms', 'Manage Navigation', 'Manage header, footer, and category navigation menus.'),
-  ('cms.blog.manage', 'cms', 'Manage Blog', 'Author, publish, and moderate travel blog articles.'),
-  ('tms.tours.manage', 'tms', 'Manage Tours', 'Manage tour catalog items, schedules, and pricing.'),
-  ('tms.packages.manage', 'tms', 'Manage Packages', 'Manage travel package catalog items and itineraries.'),
-  ('tms.hotels.manage', 'tms', 'Manage Hotels', 'Manage NGK Hotels inventory, rooms, and policies.'),
-  ('tms.transfers.manage', 'tms', 'Manage Transfers', 'Manage transfer routes, vehicles, and rates.'),
-  ('agents.manage', 'agents', 'Manage B2B Agents', 'Manage B2B travel agencies and partner accounts.'),
-  ('erp.reports.read', 'erp', 'Read ERP Reports', 'View financial summaries and accounting reports.'),
-  ('erp.records.manage', 'erp', 'Manage ERP Records', 'Create and reconcile financial ledger and ERP records.')
+  ('dashboard.view', 'dashboard', 'cms', 'View Dashboard', 'Access the internal admin dashboard.'),
+  ('users.read', 'users', 'cms', 'Read Staff Users', 'View internal staff user directory and assigned roles.'),
+  ('users.manage', 'users', 'cms', 'Manage Staff Users', 'Manage eligible internal staff profiles and role assignments.'),
+  ('roles.read', 'roles', 'cms', 'Read Roles & Permissions', 'View roles and permission mappings.'),
+  ('roles.manage', 'roles', 'cms', 'Manage Roles & Permissions', 'Create, modify, and delete custom roles and manage role permissions.'),
+  ('audit.read', 'audit', 'cms', 'Read Audit Logs', 'Inspect immutable administrative audit trail records.'),
+  ('cms.pages.manage', 'cms', 'cms', 'Manage CMS Pages', 'Create and update CMS landing and static pages.'),
+  ('cms.content.manage', 'cms', 'cms', 'Manage CMS Content', 'Manage structured site content blocks and banners.'),
+  ('cms.media.manage', 'cms', 'cms', 'Manage CMS Media', 'Upload, organize, and manage media assets.'),
+  ('cms.seo.manage', 'cms', 'cms', 'Manage SEO Metadata', 'Configure SEO metadata, canonical URLs, and OpenGraph tags.'),
+  ('cms.navigation.manage', 'cms', 'cms', 'Manage Navigation', 'Manage header, footer, and category navigation menus.'),
+  ('cms.blog.manage', 'cms', 'cms', 'Manage Blog', 'Author, publish, and moderate travel blog articles.'),
+  ('tms.tours.manage', 'tms', 'tms', 'Manage Tours', 'Manage tour catalog items, schedules, and pricing.'),
+  ('tms.packages.manage', 'tms', 'tms', 'Manage Packages', 'Manage travel package catalog items and itineraries.'),
+  ('tms.hotels.manage', 'tms', 'tms', 'Manage Hotels', 'Manage NGK Hotels inventory, rooms, and policies.'),
+  ('tms.transfers.manage', 'tms', 'tms', 'Manage Transfers', 'Manage transfer routes, vehicles, and rates.'),
+  ('agents.manage', 'agents', 'tms', 'Manage B2B Agents', 'Manage B2B travel agencies and partner accounts.'),
+  ('erp.reports.read', 'erp', 'tms', 'Read ERP Reports', 'View financial summaries and accounting reports.'),
+  ('erp.records.manage', 'erp', 'tms', 'Manage ERP Records', 'Create and reconcile financial ledger and ERP records.')
 ON CONFLICT (code) DO UPDATE
   SET module = EXCLUDED.module,
+      portal = EXCLUDED.portal,
       name = EXCLUDED.name,
       description = EXCLUDED.description;
 
@@ -1971,6 +2014,1110 @@ INNER JOIN public.roles r ON r.slug = dm.role_slug
 INNER JOIN public.permissions p ON p.code = dm.permission_code
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 
+
+-- ============================================================================
+-- SECTION: 05_DUAL_PORTAL_RBAC_CMS_TMS
+-- Source: supabase/migrations/20261204000001_05_dual_portal_rbac_cms_tms.sql
+-- ============================================================================
+
+-- Phase 3 Migration 05: Dual-Portal RBAC (CMS vs. TMS)
+-- Adds explicit `portal` ('cms' | 'tms') separation to roles and permissions,
+-- seeds dedicated TMS office staff roles (tms_admin, tms_accounts, tms_reservation)
+-- and B2B agent role (b2b_agent) with granular TMS permissions, and adds a
+-- SECURITY DEFINER helper `current_user_has_cms_access()`.
+
+-- 1. Add portal column to roles and permissions
+ALTER TABLE public.roles
+  ADD COLUMN IF NOT EXISTS portal text NOT NULL DEFAULT 'cms';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'roles_portal_chk'
+  ) THEN
+    ALTER TABLE public.roles
+      ADD CONSTRAINT roles_portal_chk CHECK (portal IN ('cms', 'tms'));
+  END IF;
+END
+$$;
+
+CREATE INDEX IF NOT EXISTS roles_portal_is_active_idx
+  ON public.roles (portal, is_active);
+
+ALTER TABLE public.permissions
+  ADD COLUMN IF NOT EXISTS portal text NOT NULL DEFAULT 'cms';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'permissions_portal_chk'
+  ) THEN
+    ALTER TABLE public.permissions
+      ADD CONSTRAINT permissions_portal_chk CHECK (portal IN ('cms', 'tms'));
+  END IF;
+END
+$$;
+
+CREATE INDEX IF NOT EXISTS permissions_portal_module_idx
+  ON public.permissions (portal, module);
+
+-- 2. Tag existing roles with their portal ('cms' vs 'tms')
+UPDATE public.roles
+SET portal = 'cms'
+WHERE slug IN ('super_admin', 'admin', 'content_manager');
+
+UPDATE public.roles
+SET portal = 'tms'
+WHERE slug IN ('operations_staff', 'finance_staff', 'agent_manager');
+
+-- 3. Tag existing permissions with their portal ('cms' vs 'tms')
+UPDATE public.permissions
+SET portal = 'cms'
+WHERE code IN (
+  'dashboard.view',
+  'users.read',
+  'users.manage',
+  'roles.read',
+  'roles.manage',
+  'audit.read',
+  'cms.pages.manage',
+  'cms.content.manage',
+  'cms.media.manage',
+  'cms.seo.manage',
+  'cms.navigation.manage',
+  'cms.blog.manage'
+);
+
+UPDATE public.permissions
+SET portal = 'tms'
+WHERE code IN (
+  'tms.tours.manage',
+  'tms.packages.manage',
+  'tms.hotels.manage',
+  'tms.transfers.manage',
+  'agents.manage',
+  'erp.reports.read',
+  'erp.records.manage'
+);
+
+-- 4. Seed dedicated TMS roles (Office Staff + B2B Agents) idempotently
+INSERT INTO public.roles (slug, name, description, scope, portal, is_system, is_active)
+VALUES
+  ('tms_admin', 'TMS Admin', 'Full TMS office administration across reservations, inventory, accounts, and B2B agents.', 'staff', 'tms', true, true),
+  ('tms_accounts', 'TMS Accounts', 'Office accounts and finance staff managing invoices, payments, and ERP reports.', 'staff', 'tms', true, true),
+  ('tms_reservation', 'TMS Reservation', 'Office reservation team managing customer and agency bookings, tours, hotels, and transfers.', 'staff', 'tms', true, true),
+  ('b2b_agent', 'B2B Agent', 'External B2B travel agency user with access to agent portal, net rates, and own bookings.', 'agent', 'tms', true, true)
+ON CONFLICT (slug) DO UPDATE
+  SET name = EXCLUDED.name,
+      description = EXCLUDED.description,
+      scope = EXCLUDED.scope,
+      portal = EXCLUDED.portal,
+      is_system = EXCLUDED.is_system,
+      is_active = EXCLUDED.is_active;
+
+-- 5. Seed granular TMS permissions idempotently
+INSERT INTO public.permissions (code, module, portal, name, description)
+VALUES
+  ('tms.dashboard.view', 'tms', 'tms', 'View TMS Dashboard', 'Access the TMS portal workspace and overview.'),
+  ('tms.bookings.read', 'tms', 'tms', 'View TMS Bookings', 'View customer and B2B agency reservations.'),
+  ('tms.bookings.manage', 'tms', 'tms', 'Manage TMS Bookings', 'Create, update, confirm, and cancel reservations.'),
+  ('tms.accounts.read', 'accounts', 'tms', 'View Accounts & Invoices', 'View invoices, receipts, and agency statements.'),
+  ('tms.accounts.manage', 'accounts', 'tms', 'Manage Accounts & Payments', 'Record payments, adjust credit limits, and reconcile accounts.'),
+  ('tms.agent.portal', 'agents', 'tms', 'Access B2B Agent Portal', 'Log into the B2B Agent portal to view net rates and manage own bookings.')
+ON CONFLICT (code) DO UPDATE
+  SET module = EXCLUDED.module,
+      portal = EXCLUDED.portal,
+      name = EXCLUDED.name,
+      description = EXCLUDED.description;
+
+-- 6. Seed role_permissions mappings for new TMS roles & super_admin idempotently
+WITH desired_mappings (role_slug, permission_code) AS (
+  VALUES
+    -- super_admin gets all new TMS permissions as well
+    ('super_admin', 'tms.dashboard.view'),
+    ('super_admin', 'tms.bookings.read'),
+    ('super_admin', 'tms.bookings.manage'),
+    ('super_admin', 'tms.accounts.read'),
+    ('super_admin', 'tms.accounts.manage'),
+    ('super_admin', 'tms.agent.portal'),
+
+    -- tms_admin (all TMS office permissions)
+    ('tms_admin', 'tms.dashboard.view'),
+    ('tms_admin', 'tms.bookings.read'),
+    ('tms_admin', 'tms.bookings.manage'),
+    ('tms_admin', 'tms.tours.manage'),
+    ('tms_admin', 'tms.packages.manage'),
+    ('tms_admin', 'tms.hotels.manage'),
+    ('tms_admin', 'tms.transfers.manage'),
+    ('tms_admin', 'agents.manage'),
+    ('tms_admin', 'tms.accounts.read'),
+    ('tms_admin', 'tms.accounts.manage'),
+    ('tms_admin', 'erp.reports.read'),
+    ('tms_admin', 'erp.records.manage'),
+
+    -- tms_accounts (accounts & finance permissions)
+    ('tms_accounts', 'tms.dashboard.view'),
+    ('tms_accounts', 'tms.bookings.read'),
+    ('tms_accounts', 'tms.accounts.read'),
+    ('tms_accounts', 'tms.accounts.manage'),
+    ('tms_accounts', 'erp.reports.read'),
+    ('tms_accounts', 'erp.records.manage'),
+
+    -- tms_reservation (reservations & catalog operations)
+    ('tms_reservation', 'tms.dashboard.view'),
+    ('tms_reservation', 'tms.bookings.read'),
+    ('tms_reservation', 'tms.bookings.manage'),
+    ('tms_reservation', 'tms.tours.manage'),
+    ('tms_reservation', 'tms.packages.manage'),
+    ('tms_reservation', 'tms.hotels.manage'),
+    ('tms_reservation', 'tms.transfers.manage'),
+
+    -- b2b_agent (B2B agent portal permissions only)
+    ('b2b_agent', 'tms.dashboard.view'),
+    ('b2b_agent', 'tms.agent.portal'),
+    ('b2b_agent', 'tms.bookings.read'),
+    ('b2b_agent', 'tms.accounts.read')
+)
+INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
+SELECT r.id, p.id, NULL
+FROM desired_mappings dm
+INNER JOIN public.roles r ON r.slug = dm.role_slug
+INNER JOIN public.permissions p ON p.code = dm.permission_code
+ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- 7. Non-recursive SECURITY DEFINER helper for CMS portal access
+CREATE OR REPLACE FUNCTION public.current_user_has_cms_access()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    INNER JOIN public.user_roles ur ON ur.user_id = p.id
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    WHERE p.id = auth.uid()
+      AND p.account_type = 'staff'
+      AND p.status = 'active'
+      AND r.is_active = true
+      AND (r.slug = 'super_admin' OR r.portal = 'cms')
+  )
+  AND public.current_user_has_permission('dashboard.view');
+$$;
+
+REVOKE ALL ON FUNCTION public.current_user_has_cms_access() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.current_user_has_cms_access() TO authenticated;
+
+-- ============================================================================
+-- SECTION: 06_CMS_RBAC_TRANSACTIONAL_RPCS
+-- Source: supabase/migrations/20261204000002_06_cms_rbac_transactional_rpcs.sql
+-- ============================================================================
+
+-- Phase 3 Migration 06: Atomic CMS/TMS User & RBAC RPCs and Dual-Portal RLS Alignment
+-- Fixes:
+--   1. Atomic transactional writes for user provisioning, user updates, role creation,
+--      and role permission reconciliation (zero orphaned rows on partial failure).
+--   2. Aligns profiles/roles/user_roles RLS & triggers to support TMS B2B Agent
+--      profiles (account_type = 'agent') and agent-scoped TMS roles while strictly
+--      enforcing staff/agent scope isolation and Super Admin hierarchy protection.
+
+-- ============================================================================
+-- 1. Align Directory Read Policies for Staff + B2B Agents
+-- ============================================================================
+
+DROP POLICY IF EXISTS profiles_select_staff_directory ON public.profiles;
+CREATE POLICY profiles_select_staff_directory
+  ON public.profiles
+  FOR SELECT
+  TO authenticated
+  USING (
+    (
+      public.current_user_has_permission('users.read')
+      OR public.current_user_has_permission('users.manage')
+    )
+    AND account_type IN ('staff', 'agent')
+  );
+
+CREATE OR REPLACE FUNCTION public.current_user_can_view_staff_user_roles(p_target_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT (
+    public.current_user_has_permission('users.read')
+    OR public.current_user_has_permission('users.manage')
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    WHERE p.id = p_target_user_id
+      AND p.account_type IN ('staff', 'agent')
+  );
+$$;
+
+-- ============================================================================
+-- 2. Align Guard Triggers for Dual-Portal (Staff + Agent) & Trusted Admin RPCs
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.guard_profile_mutations()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_auth_email_matches boolean;
+  v_is_internal_admin_rpc boolean;
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id THEN
+    RAISE EXCEPTION 'profiles.id is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'profiles.created_at is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  -- Normalize email formatting
+  NEW.email := pg_catalog.lower(pg_catalog.btrim(COALESCE(NEW.email, '')));
+
+  IF NEW.email IS DISTINCT FROM OLD.email THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM auth.users u
+      WHERE u.id = OLD.id
+        AND pg_catalog.lower(pg_catalog.btrim(COALESCE(u.email, ''))) = NEW.email
+    )
+    INTO v_auth_email_matches;
+
+    IF NOT (
+      pg_catalog.pg_trigger_depth() >= 2
+      AND CURRENT_USER = 'postgres'
+      AND pg_catalog.current_setting('ngk.internal_email_sync', true) = '1'
+      AND v_auth_email_matches
+      AND NEW.full_name IS NOT DISTINCT FROM OLD.full_name
+      AND NEW.avatar_url IS NOT DISTINCT FROM OLD.avatar_url
+      AND NEW.account_type IS NOT DISTINCT FROM OLD.account_type
+      AND NEW.status IS NOT DISTINCT FROM OLD.status
+      AND NEW.last_login_at IS NOT DISTINCT FROM OLD.last_login_at
+    ) THEN
+      RAISE EXCEPTION 'Direct modification of profiles.email is prohibited'
+        USING ERRCODE = '42501';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  v_is_internal_admin_rpc := (
+    CURRENT_USER = 'postgres'
+    AND pg_catalog.current_setting('ngk.internal_admin_rpc', true) = '1'
+  );
+
+  IF v_is_internal_admin_rpc THEN
+    RETURN NEW;
+  END IF;
+
+  -- Enforce authenticated-session column and hierarchy rules for direct table writes.
+  IF auth.uid() IS NOT NULL THEN
+    IF NEW.account_type IS DISTINCT FROM OLD.account_type THEN
+      RAISE EXCEPTION 'Direct modification of profiles.account_type is prohibited'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.last_login_at IS DISTINCT FROM OLD.last_login_at THEN
+      RAISE EXCEPTION 'Direct modification of profiles.last_login_at is prohibited'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF OLD.id = auth.uid() THEN
+      IF OLD.status IS DISTINCT FROM 'active' THEN
+        RAISE EXCEPTION 'Only active accounts may update their own profile'
+          USING ERRCODE = '42501';
+      END IF;
+
+      IF NEW.status IS DISTINCT FROM OLD.status THEN
+        RAISE EXCEPTION 'Users cannot modify their own account status'
+          USING ERRCODE = '42501';
+      END IF;
+    ELSE
+      IF OLD.account_type IS DISTINCT FROM 'staff' OR NEW.account_type IS DISTINCT FROM 'staff' THEN
+        RAISE EXCEPTION 'Staff managers may only manage staff profiles directly'
+          USING ERRCODE = '42501';
+      END IF;
+
+      IF NOT public.current_user_can_manage_staff_profile(OLD.id) THEN
+        RAISE EXCEPTION 'Insufficient permissions to manage target staff profile'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_role_mutations()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_is_internal_admin_rpc boolean;
+BEGIN
+  v_is_internal_admin_rpc := (
+    CURRENT_USER = 'postgres'
+    AND pg_catalog.current_setting('ngk.internal_admin_rpc', true) = '1'
+  );
+
+  IF TG_OP = 'INSERT' THEN
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc THEN
+      IF NOT public.current_user_is_super_admin() THEN
+        RAISE EXCEPTION 'Only Super Admin may create roles directly' USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    IF auth.uid() IS NOT NULL THEN
+      IF NEW.is_system IS DISTINCT FROM false THEN
+        RAISE EXCEPTION 'Custom roles must have is_system = false' USING ERRCODE = '42501';
+      END IF;
+      IF NEW.portal = 'cms' AND NEW.scope IS DISTINCT FROM 'staff' THEN
+        RAISE EXCEPTION 'CMS custom roles must use staff scope' USING ERRCODE = '42501';
+      END IF;
+      IF NEW.portal = 'tms' AND NEW.scope NOT IN ('staff', 'agent') THEN
+        RAISE EXCEPTION 'TMS custom roles must use staff or agent scope' USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'Immutable role metadata cannot be modified' USING ERRCODE = '42501';
+    END IF;
+
+    IF OLD.is_system THEN
+      IF NEW.slug IS DISTINCT FROM OLD.slug
+         OR NEW.scope IS DISTINCT FROM OLD.scope
+         OR NEW.is_system IS DISTINCT FROM OLD.is_system THEN
+        RAISE EXCEPTION 'System role identity attributes cannot be modified'
+          USING ERRCODE = '42501';
+      END IF;
+
+      IF OLD.slug = 'super_admin' AND NEW.is_active IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'The super_admin role cannot be deactivated'
+          USING ERRCODE = 'P0001';
+      END IF;
+    ELSE
+      IF auth.uid() IS NOT NULL AND (NEW.is_system IS DISTINCT FROM false OR NEW.scope NOT IN ('staff', 'agent')) THEN
+        RAISE EXCEPTION 'Custom roles cannot be promoted to system roles'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc AND NOT public.current_user_is_super_admin() THEN
+      RAISE EXCEPTION 'Only Super Admin may modify roles' USING ERRCODE = '42501';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.is_system THEN
+      RAISE EXCEPTION 'System roles cannot be deleted' USING ERRCODE = '42501';
+    END IF;
+
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc AND NOT public.current_user_is_super_admin() THEN
+      RAISE EXCEPTION 'Only Super Admin may delete roles' USING ERRCODE = '42501';
+    END IF;
+
+    RETURN OLD;
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_role_permissions_mutations()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_role_slug text;
+  v_perm_code text;
+  v_is_internal_admin_rpc boolean;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'Updating role_permissions rows is prohibited; use INSERT or DELETE'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_is_internal_admin_rpc := (
+    CURRENT_USER = 'postgres'
+    AND pg_catalog.current_setting('ngk.internal_admin_rpc', true) = '1'
+  );
+
+  IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc AND NOT public.current_user_is_super_admin() THEN
+    RAISE EXCEPTION 'Only Super Admin may modify role permissions' USING ERRCODE = '42501';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    SELECT r.slug INTO v_role_slug FROM public.roles r WHERE r.id = OLD.role_id;
+    SELECT p.code INTO v_perm_code FROM public.permissions p WHERE p.id = OLD.permission_id;
+
+    IF v_role_slug = 'super_admin'
+       AND v_perm_code IN (
+         'dashboard.view',
+         'users.read',
+         'users.manage',
+         'roles.read',
+         'roles.manage',
+         'audit.read'
+       ) THEN
+      RAISE EXCEPTION 'Core governance permissions cannot be removed from super_admin'
+        USING ERRCODE = 'P0001';
+    END IF;
+
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'INSERT' AND auth.uid() IS NOT NULL THEN
+    NEW.granted_by := auth.uid();
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_user_roles_mutations()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_target_account_type text;
+  v_role_is_active boolean;
+  v_role_scope text;
+  v_is_internal_admin_rpc boolean;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'Updating user_roles rows is prohibited; use INSERT or DELETE'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_is_internal_admin_rpc := (
+    CURRENT_USER = 'postgres'
+    AND pg_catalog.current_setting('ngk.internal_admin_rpc', true) = '1'
+  );
+
+  IF TG_OP = 'INSERT' THEN
+    SELECT p.account_type
+      INTO v_target_account_type
+      FROM public.profiles p
+     WHERE p.id = NEW.user_id;
+
+    IF v_target_account_type NOT IN ('staff', 'agent') THEN
+      RAISE EXCEPTION 'Roles may only be assigned to staff or agent profiles'
+        USING ERRCODE = '42501';
+    END IF;
+
+    SELECT r.is_active, r.scope
+      INTO v_role_is_active, v_role_scope
+      FROM public.roles r
+     WHERE r.id = NEW.role_id;
+
+    IF v_role_is_active IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Inactive roles cannot be assigned'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF v_role_scope IS DISTINCT FROM v_target_account_type THEN
+      RAISE EXCEPTION 'Role scope must match target profile account type'
+        USING ERRCODE = 'P0001';
+    END IF;
+
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc THEN
+      IF NOT public.current_user_can_assign_user_role(NEW.user_id, NEW.role_id) THEN
+        RAISE EXCEPTION 'Insufficient permissions to assign this role'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    IF auth.uid() IS NOT NULL THEN
+      NEW.assigned_by := auth.uid();
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc THEN
+      IF NOT public.current_user_can_revoke_user_role(OLD.user_id, OLD.role_id) THEN
+        RAISE EXCEPTION 'Insufficient permissions to revoke this role'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    RETURN OLD;
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+-- ============================================================================
+-- 3. Atomic Transactional RPCs for CMS User & RBAC Administration
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.admin_provision_portal_user(
+  p_user_id uuid,
+  p_full_name text,
+  p_account_type text,
+  p_status text,
+  p_role_ids uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid;
+  v_is_super_admin boolean;
+  v_clean_name text;
+  v_role_id uuid;
+  v_role_slug text;
+  v_role_scope text;
+  v_role_active boolean;
+BEGIN
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_has_cms_access()
+    AND public.current_user_has_permission('users.manage')
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to provision portal users' USING ERRCODE = '42501';
+  END IF;
+
+  v_is_super_admin := public.current_user_is_super_admin();
+  v_clean_name := pg_catalog.btrim(COALESCE(p_full_name, ''));
+
+  IF pg_catalog.char_length(v_clean_name) < 2 OR pg_catalog.char_length(v_clean_name) > 120 THEN
+    RAISE EXCEPTION 'Full name must be between 2 and 120 characters' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_account_type NOT IN ('staff', 'agent') THEN
+    RAISE EXCEPTION 'Portal users must be staff or agent accounts' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_status NOT IN ('invited', 'active', 'suspended', 'deactivated') THEN
+    RAISE EXCEPTION 'Invalid account status' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_role_ids IS NULL OR pg_catalog.array_length(p_role_ids, 1) IS NULL THEN
+    RAISE EXCEPTION 'At least one role must be assigned' USING ERRCODE = '22023';
+  END IF;
+
+  -- Validate every role before performing any write
+  FOREACH v_role_id IN ARRAY p_role_ids LOOP
+    SELECT r.slug, r.scope, r.is_active
+      INTO v_role_slug, v_role_scope, v_role_active
+      FROM public.roles r
+     WHERE r.id = v_role_id;
+
+    IF v_role_slug IS NULL THEN
+      RAISE EXCEPTION 'Referenced role does not exist' USING ERRCODE = '23503';
+    END IF;
+    IF v_role_active IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Inactive roles cannot be assigned' USING ERRCODE = '42501';
+    END IF;
+    IF v_role_scope IS DISTINCT FROM p_account_type THEN
+      RAISE EXCEPTION 'Role scope must match target account type' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_role_slug = 'super_admin' AND NOT v_is_super_admin THEN
+      RAISE EXCEPTION 'Only Super Admin may assign the super_admin role' USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+
+  -- Transaction-local trusted RPC flag
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
+
+  UPDATE public.profiles
+     SET full_name = v_clean_name,
+         account_type = p_account_type,
+         status = p_status
+   WHERE id = p_user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Target profile does not exist' USING ERRCODE = '23503';
+  END IF;
+
+  INSERT INTO public.user_roles (user_id, role_id, assigned_by)
+  SELECT p_user_id, rid, v_actor_id
+  FROM unnest(p_role_ids) AS rid
+  ON CONFLICT (user_id, role_id) DO NOTHING;
+
+  RETURN jsonb_build_object(
+    'user_id', p_user_id,
+    'account_type', p_account_type,
+    'status', p_status
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_update_portal_user(
+  p_user_id uuid,
+  p_full_name text,
+  p_status text,
+  p_role_ids uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid;
+  v_is_super_admin boolean;
+  v_clean_name text;
+  v_target_account_type text;
+  v_target_is_super_admin boolean;
+  v_role_id uuid;
+  v_role_slug text;
+  v_role_scope text;
+  v_role_active boolean;
+  v_desired_ids uuid[];
+BEGIN
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_has_cms_access()
+    AND public.current_user_has_permission('users.manage')
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to update portal users' USING ERRCODE = '42501';
+  END IF;
+
+  v_is_super_admin := public.current_user_is_super_admin();
+  v_clean_name := pg_catalog.btrim(COALESCE(p_full_name, ''));
+  v_desired_ids := COALESCE(p_role_ids, ARRAY[]::uuid[]);
+
+  IF pg_catalog.char_length(v_clean_name) < 2 OR pg_catalog.char_length(v_clean_name) > 120 THEN
+    RAISE EXCEPTION 'Full name must be between 2 and 120 characters' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_status NOT IN ('invited', 'active', 'suspended', 'deactivated') THEN
+    RAISE EXCEPTION 'Invalid account status' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT p.account_type
+    INTO v_target_account_type
+    FROM public.profiles p
+   WHERE p.id = p_user_id;
+
+  IF v_target_account_type IS NULL OR v_target_account_type NOT IN ('staff', 'agent') THEN
+    RAISE EXCEPTION 'Target portal user not found' USING ERRCODE = '23503';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    WHERE ur.user_id = p_user_id
+      AND r.slug = 'super_admin'
+  ) INTO v_target_is_super_admin;
+
+  IF v_target_is_super_admin AND NOT v_is_super_admin THEN
+    RAISE EXCEPTION 'Only Super Admin may modify a Super Admin account' USING ERRCODE = '42501';
+  END IF;
+
+  FOREACH v_role_id IN ARRAY v_desired_ids LOOP
+    SELECT r.slug, r.scope, r.is_active
+      INTO v_role_slug, v_role_scope, v_role_active
+      FROM public.roles r
+     WHERE r.id = v_role_id;
+
+    IF v_role_slug IS NULL THEN
+      RAISE EXCEPTION 'Referenced role does not exist' USING ERRCODE = '23503';
+    END IF;
+    IF v_role_active IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Inactive roles cannot be assigned' USING ERRCODE = '42501';
+    END IF;
+    IF v_role_scope IS DISTINCT FROM v_target_account_type THEN
+      RAISE EXCEPTION 'Role scope must match target account type' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_role_slug = 'super_admin' AND NOT v_is_super_admin THEN
+      RAISE EXCEPTION 'Only Super Admin may assign the super_admin role' USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
+
+  UPDATE public.profiles
+     SET full_name = v_clean_name,
+         status = p_status
+   WHERE id = p_user_id;
+
+  -- Insert newly added roles
+  INSERT INTO public.user_roles (user_id, role_id, assigned_by)
+  SELECT p_user_id, rid, v_actor_id
+  FROM unnest(v_desired_ids) AS rid
+  ON CONFLICT (user_id, role_id) DO NOTHING;
+
+  -- Remove unselected roles
+  DELETE FROM public.user_roles
+   WHERE user_id = p_user_id
+     AND NOT (role_id = ANY(v_desired_ids));
+
+  RETURN jsonb_build_object(
+    'user_id', p_user_id,
+    'status', p_status
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_create_portal_role(
+  p_name text,
+  p_slug text,
+  p_description text,
+  p_portal text,
+  p_scope text,
+  p_permission_ids uuid[]
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid;
+  v_clean_name text;
+  v_clean_slug text;
+  v_clean_desc text;
+  v_role_id uuid;
+  v_perm_ids uuid[];
+BEGIN
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_has_cms_access()
+    AND (
+      public.current_user_is_super_admin()
+      OR public.current_user_has_permission('roles.manage')
+    )
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to create roles' USING ERRCODE = '42501';
+  END IF;
+
+  v_clean_name := pg_catalog.btrim(COALESCE(p_name, ''));
+  v_clean_slug := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_slug, '')));
+  v_clean_desc := pg_catalog.btrim(COALESCE(p_description, ''));
+  v_perm_ids := COALESCE(p_permission_ids, ARRAY[]::uuid[]);
+
+  IF pg_catalog.char_length(v_clean_name) < 2 OR pg_catalog.char_length(v_clean_name) > 80 THEN
+    RAISE EXCEPTION 'Role name must be between 2 and 80 characters' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_clean_slug !~ '^[a-z][a-z0-9_]{1,62}$' THEN
+    RAISE EXCEPTION 'Invalid role slug format' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_portal NOT IN ('cms', 'tms') THEN
+    RAISE EXCEPTION 'Invalid portal specified' USING ERRCODE = '22023';
+  END IF;
+
+  IF (p_portal = 'cms' AND p_scope IS DISTINCT FROM 'staff')
+     OR (p_portal = 'tms' AND p_scope NOT IN ('staff', 'agent')) THEN
+    RAISE EXCEPTION 'Invalid role scope for selected portal' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
+
+  INSERT INTO public.roles (name, slug, description, scope, portal, is_system, is_active)
+  VALUES (v_clean_name, v_clean_slug, v_clean_desc, p_scope, p_portal, false, true)
+  RETURNING id INTO v_role_id;
+
+  IF pg_catalog.array_length(v_perm_ids, 1) IS NOT NULL THEN
+    INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
+    SELECT v_role_id, pid, v_actor_id
+    FROM unnest(v_perm_ids) AS pid
+    ON CONFLICT (role_id, permission_id) DO NOTHING;
+  END IF;
+
+  RETURN v_role_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_replace_role_permissions(
+  p_role_id uuid,
+  p_permission_ids uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid;
+  v_role_slug text;
+  v_perm_ids uuid[];
+BEGIN
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_has_cms_access()
+    AND (
+      public.current_user_is_super_admin()
+      OR public.current_user_has_permission('roles.manage')
+    )
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to update role permissions' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT r.slug INTO v_role_slug FROM public.roles r WHERE r.id = p_role_id;
+  IF v_role_slug IS NULL THEN
+    RAISE EXCEPTION 'Role not found' USING ERRCODE = '23503';
+  END IF;
+
+  IF v_role_slug = 'super_admin' AND NOT public.current_user_is_super_admin() THEN
+    RAISE EXCEPTION 'Only Super Admin may modify super_admin permissions' USING ERRCODE = '42501';
+  END IF;
+
+  v_perm_ids := COALESCE(p_permission_ids, ARRAY[]::uuid[]);
+
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
+
+  INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
+  SELECT p_role_id, pid, v_actor_id
+  FROM unnest(v_perm_ids) AS pid
+  ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+  DELETE FROM public.role_permissions
+   WHERE role_id = p_role_id
+     AND NOT (permission_id = ANY(v_perm_ids));
+
+  RETURN jsonb_build_object('role_id', p_role_id);
+END;
+$$;
+
+-- ============================================================================
+-- 4. Least-Privilege Function Execute Grants
+-- ============================================================================
+
+REVOKE ALL ON FUNCTION
+  public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
+  public.admin_update_portal_user(uuid, text, text, uuid[]),
+  public.admin_create_portal_role(text, text, text, text, text, uuid[]),
+  public.admin_replace_role_permissions(uuid, uuid[])
+FROM PUBLIC, anon, authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION
+  public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
+  public.admin_update_portal_user(uuid, text, text, uuid[]),
+  public.admin_create_portal_role(text, text, text, text, text, uuid[]),
+  public.admin_replace_role_permissions(uuid, uuid[])
+TO authenticated;
+
+-- ============================================================================
+-- SECTION: 07_STOREFRONT_TMS_AUTH_CONTEXT
+-- Source: supabase/migrations/20261205000001_07_storefront_tms_auth_context.sql
+-- ============================================================================
+
+-- Phase 3 Migration 07: Storefront TMS Auth Context
+-- Enables frontend (/login) verification for TMS Office Staff and B2B Agents.
+-- Existing permission helpers remain staff-scoped; this RPC is dedicated to
+-- storefront session checks and intentionally includes account_type = 'agent'.
+
+CREATE OR REPLACE FUNCTION public.get_storefront_auth_context()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_profile public.profiles%ROWTYPE;
+  v_role_slugs text[];
+  v_permissions text[];
+  v_has_tms_access boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT *
+    INTO v_profile
+    FROM public.profiles p
+   WHERE p.id = auth.uid();
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_profile.status IS DISTINCT FROM 'active' THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_profile.account_type NOT IN ('staff', 'agent') THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT COALESCE(array_agg(r.slug ORDER BY r.slug), ARRAY[]::text[])
+    INTO v_role_slugs
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+   WHERE ur.user_id = v_profile.id
+     AND r.is_active = true;
+
+  IF v_role_slugs IS NULL OR pg_catalog.array_length(v_role_slugs, 1) IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT COALESCE(array_agg(DISTINCT perm.code ORDER BY perm.code), ARRAY[]::text[])
+    INTO v_permissions
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    INNER JOIN public.role_permissions rp ON rp.role_id = r.id
+    INNER JOIN public.permissions perm ON perm.id = rp.permission_id
+   WHERE ur.user_id = v_profile.id
+     AND r.is_active = true;
+
+  -- TMS access: Super Admin, any active TMS-portal role, or TMS/agent permissions
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    WHERE ur.user_id = v_profile.id
+      AND r.is_active = true
+      AND (
+        r.slug = 'super_admin'
+        OR r.portal = 'tms'
+        OR r.slug IN (
+          'operations_staff',
+          'finance_staff',
+          'agent_manager',
+          'tms_admin',
+          'tms_accounts',
+          'tms_reservation',
+          'b2b_agent'
+        )
+      )
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM unnest(COALESCE(v_permissions, ARRAY[]::text[])) AS code(code)
+    WHERE code.code LIKE 'tms.%'
+       OR code.code LIKE 'agents.%'
+       OR code.code LIKE 'erp.%'
+  )
+  INTO v_has_tms_access;
+
+  IF NOT v_has_tms_access THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'userId', v_profile.id,
+    'email', v_profile.email,
+    'fullName', v_profile.full_name,
+    'status', v_profile.status,
+    'accountType', v_profile.account_type,
+    'roleSlugs', to_jsonb(v_role_slugs),
+    'permissions', to_jsonb(COALESCE(v_permissions, ARRAY[]::text[]))
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_storefront_auth_context() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_storefront_auth_context() TO authenticated;
+
+-- ============================================================================
+-- SECTION: 08_SELF_REGISTER_B2B_AGENT
+-- Source: supabase/migrations/20261205000002_08_self_register_b2b_agent.sql
+-- ============================================================================
+
+-- Phase 3 Migration 08: Public B2B Agent self-registration RPC
+-- Used by storefront /login Register form via the server-only admin client.
+-- Creates an active agent profile and assigns the system `b2b_agent` role.
+
+CREATE OR REPLACE FUNCTION public.self_register_b2b_agent(
+  p_user_id uuid,
+  p_full_name text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_clean_name text;
+  v_role_id uuid;
+BEGIN
+  v_clean_name := pg_catalog.btrim(COALESCE(p_full_name, ''));
+
+  IF pg_catalog.char_length(v_clean_name) < 2 OR pg_catalog.char_length(v_clean_name) > 120 THEN
+    RAISE EXCEPTION 'Full name must be between 2 and 120 characters' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = p_user_id) THEN
+    RAISE EXCEPTION 'Target profile does not exist' USING ERRCODE = '23503';
+  END IF;
+
+  SELECT r.id
+    INTO v_role_id
+    FROM public.roles r
+   WHERE r.slug = 'b2b_agent'
+     AND r.is_active = true
+   LIMIT 1;
+
+  IF v_role_id IS NULL THEN
+    RAISE EXCEPTION 'B2B Agent role is not available. Apply Migration 05 first.'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  -- Trusted admin RPC flag so profile guard allows account_type change.
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
+
+  UPDATE public.profiles
+     SET full_name = v_clean_name,
+         account_type = 'agent',
+         status = 'active'
+   WHERE id = p_user_id;
+
+  INSERT INTO public.user_roles (user_id, role_id, assigned_by)
+  VALUES (p_user_id, v_role_id, NULL)
+  ON CONFLICT (user_id, role_id) DO NOTHING;
+
+  RETURN jsonb_build_object(
+    'user_id', p_user_id,
+    'account_type', 'agent',
+    'role_slug', 'b2b_agent'
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.self_register_b2b_agent(uuid, text)
+FROM PUBLIC, anon, authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION public.self_register_b2b_agent(uuid, text) TO service_role;
 
 -- ============================================================================
 -- SECTION: CMS BRANDING SETTINGS (Migration 09)
