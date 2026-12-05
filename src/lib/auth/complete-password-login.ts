@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   clearMfaVerifiedState,
   createLoginOtpChallenge,
+  markLoginOtpDelivery,
   markMfaVerified,
   requiresLoginOtp,
   sendLoginOtpEmail,
@@ -14,7 +15,13 @@ import type { Database } from "@/types/database.types";
 
 export type PasswordLoginMfaResult =
   | { status: "authenticated" }
-  | { status: "mfa_required"; challengeId: string }
+  | {
+      status: "mfa_required";
+      challengeId: string;
+      email: string;
+      emailDelivered: boolean;
+      setupRevealCode?: string;
+    }
   | { status: "mfa_email_failed"; error: string };
 
 /**
@@ -64,6 +71,17 @@ export async function completePasswordLoginWithMfa(options: {
     return { status: "mfa_email_failed", error: emailed.error };
   }
 
+  await markLoginOtpDelivery(challengeId, {
+    emailDelivered: emailed.emailDelivered,
+    setupRevealCode: emailed.emailDelivered ? undefined : code,
+  });
+
   await setMfaChallengeCookie(challengeId);
-  return { status: "mfa_required", challengeId };
+  return {
+    status: "mfa_required",
+    challengeId,
+    email: options.email,
+    emailDelivered: emailed.emailDelivered,
+    setupRevealCode: emailed.emailDelivered ? undefined : code,
+  };
 }

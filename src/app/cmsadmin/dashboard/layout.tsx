@@ -19,7 +19,7 @@ async function ProtectedCmsLayoutGate({ children }: { children: ReactNode }) {
   const supabase = await getCachedSupabaseServerClient();
   const mfa = await assertMfaSatisfied(supabase);
   if (mfa.ok === false && mfa.reason === "mfa_required") {
-    redirect("/auth/verify-otp");
+    redirect("/auth/verify-otp/ensure");
   }
 
   const [staff, brandingResult] = await Promise.all([

@@ -9,6 +9,6 @@ export async function enforceLoginMfaOrRedirect(): Promise<void> {
   const supabase = await createSupabaseServerClient();
   const mfa = await assertMfaSatisfied(supabase);
   if (mfa.ok === false && mfa.reason === "mfa_required") {
-    redirect("/auth/verify-otp");
+    redirect("/auth/verify-otp/ensure");
   }
 }

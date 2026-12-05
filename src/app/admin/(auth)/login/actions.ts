@@ -76,7 +76,7 @@ export async function signInStaffAction(
     return { error: mfa.error };
   }
   if (mfa.status === "mfa_required") {
-    redirect("/auth/verify-otp");
+    redirect("/auth/verify-otp/ensure");
   }
 
   revalidatePath("/admin/login");

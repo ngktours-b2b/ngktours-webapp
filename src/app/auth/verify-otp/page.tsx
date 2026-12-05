@@ -1,24 +1,16 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import { VerifyOtpForm } from "@/components/auth/VerifyOtpForm";
-import "@/styles/pages/auth/auth.css";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
   title: "Verify sign-in",
 };
 
+export const instant = false;
+
+/**
+ * OTP UI lives on /cmsadmin (same login chrome). This route only ensures a
+ * challenge exists, then returns the user there.
+ */
 export default function VerifyOtpPage() {
-  return (
-    <main className="auth-page">
-      <div className="auth-card">
-        <h1 className="auth-title">Verify your sign-in</h1>
-        <p className="auth-subtitle">
-          Enter the 6-digit code we emailed you to finish signing in.
-        </p>
-        <Suspense fallback={<div className="h-24 animate-pulse rounded-xl bg-slate-100" />}>
-          <VerifyOtpForm />
-        </Suspense>
-      </div>
-    </main>
-  );
+  redirect("/auth/verify-otp/ensure");
 }

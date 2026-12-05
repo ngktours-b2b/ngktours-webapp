@@ -1,7 +1,11 @@
 import "server-only";
 
 import { loadEmailTemplate } from "@/lib/cms/email-templates";
-import { loadSmtpRuntimeConfig, type SmtpRuntimeConfig } from "@/lib/cms/smtp";
+import {
+  buildEnvRuntimeConfig,
+  loadSmtpRuntimeConfig,
+  type SmtpRuntimeConfig,
+} from "@/lib/cms/smtp";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { renderTemplateString } from "@/types/email-templates";
 import {
@@ -213,8 +217,17 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   try {
     const admin = createSupabaseAdminClient();
     config = await loadSmtpRuntimeConfig(admin);
-  } catch {
+  } catch (error) {
+    console.error(
+      "[NGK Email] SMTP config load failed:",
+      error instanceof Error ? error.message : error,
+    );
     config = null;
+  }
+
+  // DB/admin failures must not block OTP when RESEND_* / POSTMARK_* env is set.
+  if (!config) {
+    config = buildEnvRuntimeConfig();
   }
 
   if (!config) {
@@ -225,7 +238,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       fallbackUsed: false,
       messageId: null,
       error:
-        "SMTP is not configured. In CMS go to Settings → SMTP and enable Resend or Postmark with a From email, or set RESEND_API_KEY + RESEND_FROM_EMAIL (or Postmark equivalents) in .env.local.",
+        "SMTP is not configured. Set RESEND_API_KEY + RESEND_FROM_EMAIL (or Postmark equivalents) in Vercel / .env.local, or configure CMS → Settings → SMTP.",
       attempts: [],
     };
   }

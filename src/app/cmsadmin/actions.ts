@@ -11,9 +11,25 @@ import { parseEmail, parsePassword } from "@/lib/validation/cms";
 
 export type CmsLoginActionState = {
   error: string | null;
+  step: "password" | "otp";
+  email: string | null;
+  setupRevealCode: string | null;
+  emailDelivered: boolean;
 };
 
 const GENERIC_LOGIN_ERROR = "Invalid email, password, or account permissions.";
+
+function passwordState(
+  error: string | null = null,
+): CmsLoginActionState {
+  return {
+    error,
+    step: "password",
+    email: null,
+    setupRevealCode: null,
+    emailDelivered: true,
+  };
+}
 
 export async function signInCmsAction(
   _prevState: CmsLoginActionState,
@@ -26,14 +42,14 @@ export async function signInCmsAction(
     windowMs: 60_000,
   });
   if (!rate.allowed) {
-    return { error: authRateLimitMessage(rate.retryAfterMs) };
+    return passwordState(authRateLimitMessage(rate.retryAfterMs));
   }
 
   const emailRes = parseEmail(formData.get("email"));
   const passwordRes = parsePassword(formData.get("password"));
 
   if (!emailRes.ok || !passwordRes.ok) {
-    return { error: "Please enter a valid email address and password." };
+    return passwordState("Please enter a valid email address and password.");
   }
 
   const emailRate = await enforceRateLimit({
@@ -42,7 +58,7 @@ export async function signInCmsAction(
     windowMs: 60_000,
   });
   if (!emailRate.allowed) {
-    return { error: authRateLimitMessage(emailRate.retryAfterMs) };
+    return passwordState(authRateLimitMessage(emailRate.retryAfterMs));
   }
 
   const supabase = await createSupabaseServerClient();
@@ -53,13 +69,13 @@ export async function signInCmsAction(
   });
 
   if (signInError || !signInData.session || !signInData.user) {
-    return { error: GENERIC_LOGIN_ERROR };
+    return passwordState(GENERIC_LOGIN_ERROR);
   }
 
   const staffContext = await getVerifiedCmsContext(supabase);
   if (!staffContext) {
     await supabase.auth.signOut();
-    return { error: GENERIC_LOGIN_ERROR };
+    return passwordState(GENERIC_LOGIN_ERROR);
   }
 
   const mfa = await completePasswordLoginWithMfa({
@@ -73,10 +89,17 @@ export async function signInCmsAction(
   });
 
   if (mfa.status === "mfa_email_failed") {
-    return { error: mfa.error };
+    return passwordState(mfa.error);
   }
   if (mfa.status === "mfa_required") {
-    redirect("/auth/verify-otp");
+    // Stay on /cmsadmin — swap password fields for OTP boxes in the same chrome.
+    return {
+      error: null,
+      step: "otp",
+      email: mfa.email,
+      setupRevealCode: mfa.setupRevealCode ?? null,
+      emailDelivered: mfa.emailDelivered,
+    };
   }
 
   revalidatePath("/cmsadmin/dashboard");

@@ -7,6 +7,7 @@ import {
   createLoginOtpChallenge,
   deleteLoginOtpChallenge,
   loadLoginOtpChallenge,
+  markLoginOtpDelivery,
   markMfaVerified,
   otpCodesEqual,
   readMfaChallengeCookie,
@@ -47,7 +48,8 @@ export async function verifyLoginOtpAction(
   }
 
   const codeRaw = formData.get("otpCode");
-  const code = typeof codeRaw === "string" ? codeRaw.trim() : "";
+  const code =
+    typeof codeRaw === "string" ? codeRaw.replace(/\D/g, "").slice(0, 6) : "";
   if (!/^\d{6}$/.test(code)) {
     return { error: "Enter the 6-digit verification code.", message: null };
   }
@@ -79,7 +81,11 @@ export async function verifyLoginOtpAction(
   if (!otpCodesEqual(challenge.codeHash, code)) {
     challenge.attempts += 1;
     await saveLoginOtpChallenge(challengeId, challenge);
-    return { error: "Invalid verification code.", message: null };
+    return {
+      error:
+        "Invalid verification code. Use the newest email code, or click Resend code.",
+      message: null,
+    };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -157,8 +163,18 @@ export async function resendLoginOtpAction(
     return { error: emailed.error, message: null };
   }
 
+  await markLoginOtpDelivery(refreshed.challengeId, {
+    emailDelivered: emailed.emailDelivered,
+    setupRevealCode: emailed.emailDelivered ? undefined : refreshed.code,
+  });
+
   await deleteLoginOtpChallenge(challengeId);
   await setMfaChallengeCookie(refreshed.challengeId);
 
-  return { error: null, message: "A new verification code was sent to your email." };
+  return {
+    error: null,
+    message: emailed.emailDelivered
+      ? "A new verification code was sent to your email."
+      : "Email is still not configured. Refresh this page to see the new setup code.",
+  };
 }

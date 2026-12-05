@@ -14,9 +14,17 @@ export function hashOtpCode(code: string): string {
 }
 
 export function otpCodesEqual(aHash: string, bCode: string): boolean {
-  const bHash = hashOtpCode(bCode);
+  const normalizedHash = aHash.trim().toLowerCase();
+  const normalizedCode = bCode.replace(/\D/g, "").trim();
+  if (!/^[a-f0-9]{64}$/.test(normalizedHash) || !/^\d{6}$/.test(normalizedCode)) {
+    return false;
+  }
+  const bHash = hashOtpCode(normalizedCode);
   try {
-    return timingSafeEqual(Buffer.from(aHash, "hex"), Buffer.from(bHash, "hex"));
+    return timingSafeEqual(
+      Buffer.from(normalizedHash, "hex"),
+      Buffer.from(bHash, "hex"),
+    );
   } catch {
     return false;
   }

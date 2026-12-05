@@ -81,12 +81,27 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     defaultHtml: wrapEmailHtml(
       "Verification code",
       `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{guest_name}},</p>
-       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Use this one-time code to continue signing in:</p>
-       <p style="margin:0 0 16px;font-size:32px;letter-spacing:0.2em;font-weight:700;color:#0b3a6e;">{{otp_code}}</p>
-       <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">This code expires in {{expires_minutes}} minutes. If you did not request it, you can ignore this email.</p>`,
+       <p style="margin:0 0 20px;font-size:15px;line-height:1.6;">Use this one-time code to finish signing in to the CMS:</p>
+       <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 12px;">
+         <tr>
+           <td align="center" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:18px 28px;">
+             <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#1d4ed8;">Your code</p>
+             <p style="margin:0;font-size:36px;line-height:1.2;letter-spacing:0.28em;font-weight:700;color:#0b3a6e;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;-webkit-user-select:all;user-select:all;">{{otp_code}}</p>
+           </td>
+         </tr>
+       </table>
+       <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 20px;">
+         <tr>
+           <td align="center" style="background:#2563eb;border-radius:10px;">
+             <a href="#copy-otp-code" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:0.02em;-webkit-user-select:all;user-select:all;">Copy code · {{otp_code}}</a>
+           </td>
+         </tr>
+       </table>
+       <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#475569;text-align:center;">Tap <strong>Copy code</strong> (or select the digits above), then paste on the sign-in screen.</p>
+       <p style="margin:0;font-size:14px;line-height:1.6;color:#64748b;">This code expires in {{expires_minutes}} minutes. If you did not request it, you can ignore this email.</p>`,
     ),
     defaultText:
-      "Hi {{guest_name}},\n\nYour NGK Tours verification code is {{otp_code}}.\nIt expires in {{expires_minutes}} minutes.\n\nIf you did not request this, ignore this email.",
+      "Hi {{guest_name}},\n\nYour NGK Tours verification code is {{otp_code}}.\n\nCopy this code and paste it on the sign-in screen.\nIt expires in {{expires_minutes}} minutes.\n\nIf you did not request this, ignore this email.",
   },
   {
     category: "otp_security",

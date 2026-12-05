@@ -4298,6 +4298,7 @@ ON CONFLICT (id) DO NOTHING;
 
 GRANT SELECT ON public.cms_smtp_settings TO authenticated;
 GRANT UPDATE ON public.cms_smtp_settings TO authenticated;
+GRANT SELECT, UPDATE ON public.cms_smtp_settings TO service_role;
 
 ALTER TABLE public.cms_smtp_settings ENABLE ROW LEVEL SECURITY;
 
@@ -4751,6 +4752,7 @@ CREATE TRIGGER cms_email_templates_set_updated_at
 
 GRANT SELECT ON public.cms_email_templates TO authenticated;
 GRANT INSERT, UPDATE ON public.cms_email_templates TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.cms_email_templates TO service_role;
 
 ALTER TABLE public.cms_email_templates ENABLE ROW LEVEL SECURITY;
 

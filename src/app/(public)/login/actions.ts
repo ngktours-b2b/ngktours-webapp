@@ -95,7 +95,7 @@ export async function signInStorefrontAction(
     return { error: mfa.error };
   }
   if (mfa.status === "mfa_required") {
-    redirect("/auth/verify-otp");
+    redirect("/auth/verify-otp/ensure");
   }
 
   revalidatePath("/", "layout");

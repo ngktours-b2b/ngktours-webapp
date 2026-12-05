@@ -218,7 +218,8 @@ export function readSmtpEnvFallback(): {
   };
 }
 
-function buildEnvRuntimeConfig(): SmtpRuntimeConfig | null {
+/** Env-only SMTP config (no DB). Used when cms_smtp_settings is missing/unreadable. */
+export function buildEnvRuntimeConfig(): SmtpRuntimeConfig | null {
   const env = readSmtpEnvFallback();
   const hasResend = Boolean(env.resendApiKey && env.resendFromEmail);
   const hasPostmark = Boolean(env.postmarkServerToken && env.postmarkFromEmail);
@@ -306,15 +307,48 @@ export async function loadSmtpRuntimeConfig(
     },
   };
 
-  const ready =
-    (config.providers.resend.enabled &&
+  const resendReady = Boolean(
+    config.providers.resend.enabled &&
       config.providers.resend.apiKey &&
-      config.providers.resend.fromEmail) ||
-    (config.providers.postmark.enabled &&
+      config.providers.resend.fromEmail,
+  );
+  const postmarkReady = Boolean(
+    config.providers.postmark.enabled &&
       config.providers.postmark.serverToken &&
-      config.providers.postmark.fromEmail);
+      config.providers.postmark.fromEmail,
+  );
 
-  return ready ? config : buildEnvRuntimeConfig();
+  if (!resendReady && !postmarkReady) {
+    return buildEnvRuntimeConfig();
+  }
+
+  // Auth OTP must use a provider that is actually ready. CMS defaults route
+  // otp_security to Postmark; if only Resend env vars are set, retarget OTP.
+  const otpProvider = config.categories.otp_security.provider;
+  const otpProviderReady = otpProvider === "resend" ? resendReady : postmarkReady;
+  if (!otpProviderReady) {
+    const fallbackProvider: SmtpProvider = resendReady ? "resend" : "postmark";
+    const from =
+      fallbackProvider === "resend"
+        ? {
+            fromEmail: config.providers.resend.fromEmail,
+            fromName: config.providers.resend.fromName,
+            replyTo: config.providers.resend.replyTo,
+          }
+        : {
+            fromEmail: config.providers.postmark.fromEmail,
+            fromName: config.providers.postmark.fromName,
+            replyTo: config.providers.postmark.replyTo,
+          };
+    config.categories.otp_security = {
+      provider: fallbackProvider,
+      fromEmail: from.fromEmail,
+      fromName: from.fromName,
+      replyTo: from.replyTo,
+    };
+  }
+
+  return config;
 }
 
 export function categoryRoutingToJson(routing: EmailCategoryRouting): Json {

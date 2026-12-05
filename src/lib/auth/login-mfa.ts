@@ -12,6 +12,9 @@ import {
   sessionFingerprint,
   type MfaProfileFlags,
 } from "@/lib/auth/login-mfa-crypto";
+import { readSmtpEnvFallback } from "@/lib/cms/smtp";
+import { buildLoginOtpEmailContent } from "@/lib/email/login-otp-content";
+import { sendViaPostmark, sendViaResend } from "@/lib/email/providers";
 import { sendEmail } from "@/lib/email/send-email";
 import { consumeRateLimit as consumeInMemoryRateLimit } from "@/lib/media/rate-limit";
 
@@ -25,7 +28,10 @@ export {
 };
 
 export const MFA_COOKIE_NAME = "ngk_mfa_verified";
+/** Base64url JSON: `{ id, record }` — primary OTP store (works without Upstash). */
 export const MFA_CHALLENGE_COOKIE = "ngk_mfa_challenge";
+/** @deprecated legacy payload cookie; cleared on write/delete for cleanup */
+export const MFA_CHALLENGE_PAYLOAD_COOKIE = "ngk_mfa_challenge_payload";
 export const OTP_TTL_SECONDS = 10 * 60;
 export const MFA_VERIFIED_TTL_SECONDS = 12 * 60 * 60;
 
@@ -40,6 +46,18 @@ export type OtpChallengeRecord = {
   nextPath: string;
   attempts: number;
   createdAt: number;
+  /** True when the OTP was sent through Resend/Postmark. */
+  emailDelivered: boolean;
+  /**
+   * Non-production only: plaintext OTP shown on /auth/verify-otp when email
+   * delivery is unavailable so CMS setup is not bricked.
+   */
+  setupRevealCode?: string;
+};
+
+type ChallengeCookiePayload = {
+  id: string;
+  record: OtpChallengeRecord;
 };
 
 let redisClient: Redis | null | undefined;
@@ -102,6 +120,88 @@ async function kvDel(key: string): Promise<void> {
   memoryChallenges.delete(key);
 }
 
+function challengeTtlSeconds(record: OtpChallengeRecord): number {
+  return Math.max(
+    1,
+    Math.ceil((OTP_TTL_SECONDS * 1000 - (Date.now() - record.createdAt)) / 1000),
+  );
+}
+
+function encodeChallengeCookie(payload: ChallengeCookiePayload): string {
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
+
+function decodeChallengeCookie(raw: string): ChallengeCookiePayload | null {
+  try {
+    // New format: base64url JSON
+    if (raw.includes(".")) {
+      return null;
+    }
+    const json = Buffer.from(raw, "base64url").toString("utf8");
+    const parsed = JSON.parse(json) as ChallengeCookiePayload;
+    if (!parsed?.id || !parsed.record?.userId || !parsed.record.codeHash) {
+      return null;
+    }
+    if (Date.now() - parsed.record.createdAt > OTP_TTL_SECONDS * 1000) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Always persist the OTP challenge in an httpOnly cookie.
+ * Upstash is optional; cookies travel with the browser across all instances.
+ */
+async function writeChallengeCookie(
+  challengeId: string,
+  record: OtpChallengeRecord,
+): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(MFA_CHALLENGE_COOKIE, encodeChallengeCookie({ id: challengeId, record }), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: challengeTtlSeconds(record),
+  });
+  // Drop legacy second cookie if present.
+  cookieStore.delete(MFA_CHALLENGE_PAYLOAD_COOKIE);
+}
+
+async function readChallengeCookiePayload(): Promise<ChallengeCookiePayload | null> {
+  const cookieStore = await cookies();
+  const raw = cookieStore.get(MFA_CHALLENGE_COOKIE)?.value;
+  if (!raw) return null;
+
+  const decoded = decodeChallengeCookie(raw);
+  if (decoded) return decoded;
+
+  // Legacy: cookie held only the challenge id; payload lived in a second cookie.
+  const legacyPayload = cookieStore.get(MFA_CHALLENGE_PAYLOAD_COOKIE)?.value;
+  if (!legacyPayload) return null;
+  try {
+    const parsed = JSON.parse(legacyPayload) as ChallengeCookiePayload;
+    if (parsed.id !== raw || !parsed.record?.userId || !parsed.record.codeHash) {
+      return null;
+    }
+    if (Date.now() - parsed.record.createdAt > OTP_TTL_SECONDS * 1000) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function clearChallengeCookies(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(MFA_CHALLENGE_COOKIE);
+  cookieStore.delete(MFA_CHALLENGE_PAYLOAD_COOKIE);
+}
+
 export async function createLoginOtpChallenge(input: {
   userId: string;
   email: string;
@@ -120,14 +220,40 @@ export async function createLoginOtpChallenge(input: {
     nextPath: input.nextPath,
     attempts: 0,
     createdAt: Date.now(),
+    emailDelivered: false,
   };
   await kvSet(challengeKey(challengeId), JSON.stringify(record), OTP_TTL_SECONDS);
+  await writeChallengeCookie(challengeId, record);
   return { challengeId, code };
+}
+
+export async function markLoginOtpDelivery(
+  challengeId: string,
+  options: { emailDelivered: boolean; setupRevealCode?: string },
+): Promise<void> {
+  const challenge = await loadLoginOtpChallenge(challengeId);
+  if (!challenge) return;
+  challenge.emailDelivered = options.emailDelivered;
+  if (
+    !options.emailDelivered &&
+    options.setupRevealCode &&
+    process.env.NODE_ENV !== "production"
+  ) {
+    challenge.setupRevealCode = options.setupRevealCode;
+  } else {
+    delete challenge.setupRevealCode;
+  }
+  await saveLoginOtpChallenge(challengeId, challenge);
 }
 
 export async function loadLoginOtpChallenge(
   challengeId: string,
 ): Promise<OtpChallengeRecord | null> {
+  const fromCookie = await readChallengeCookiePayload();
+  if (fromCookie && fromCookie.id === challengeId) {
+    return fromCookie.record;
+  }
+
   const raw = await kvGet(challengeKey(challengeId));
   if (!raw) return null;
   try {
@@ -143,16 +269,17 @@ export async function saveLoginOtpChallenge(
   challengeId: string,
   record: OtpChallengeRecord,
 ): Promise<void> {
-  const remainingMs = Math.max(1000, OTP_TTL_SECONDS * 1000 - (Date.now() - record.createdAt));
   await kvSet(
     challengeKey(challengeId),
     JSON.stringify(record),
-    Math.ceil(remainingMs / 1000),
+    challengeTtlSeconds(record),
   );
+  await writeChallengeCookie(challengeId, record);
 }
 
 export async function deleteLoginOtpChallenge(challengeId: string): Promise<void> {
   await kvDel(challengeKey(challengeId));
+  await clearChallengeCookies();
 }
 
 export async function markMfaVerified(
@@ -186,7 +313,7 @@ export async function clearMfaVerifiedState(
   }
   const cookieStore = await cookies();
   cookieStore.delete(MFA_COOKIE_NAME);
-  cookieStore.delete(MFA_CHALLENGE_COOKIE);
+  await clearChallengeCookies();
 }
 
 export async function isMfaVerifiedForSession(
@@ -194,6 +321,15 @@ export async function isMfaVerifiedForSession(
   accessToken: string,
 ): Promise<boolean> {
   const fingerprint = sessionFingerprint(accessToken);
+  const expected = hashValue(`${userId}:${fingerprint}`);
+
+  // Cookie is the cross-instance source of truth when Upstash is unset.
+  const cookieStore = await cookies();
+  const cookieVal = cookieStore.get(MFA_COOKIE_NAME)?.value;
+  if (cookieVal && cookieVal === expected) {
+    return true;
+  }
+
   const key = verifiedKey(userId, fingerprint);
   const redis = getRedis();
   if (redis) {
@@ -209,67 +345,142 @@ export async function isMfaVerifiedForSession(
   return true;
 }
 
+/**
+ * Ensures the challenge id cookie points at the latest record.
+ * (Full record is already written by create/save via writeChallengeCookie.)
+ */
 export async function setMfaChallengeCookie(challengeId: string): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.set(MFA_CHALLENGE_COOKIE, challengeId, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: OTP_TTL_SECONDS,
-  });
+  const existing = await readChallengeCookiePayload();
+  if (existing?.id === challengeId) {
+    await writeChallengeCookie(challengeId, existing.record);
+    return;
+  }
+  const raw = await kvGet(challengeKey(challengeId));
+  if (!raw) return;
+  try {
+    const record = JSON.parse(raw) as OtpChallengeRecord;
+    await writeChallengeCookie(challengeId, record);
+  } catch {
+    // ignore malformed kv payload
+  }
 }
 
 export async function readMfaChallengeCookie(): Promise<string | null> {
-  const cookieStore = await cookies();
-  return cookieStore.get(MFA_CHALLENGE_COOKIE)?.value ?? null;
+  const payload = await readChallengeCookiePayload();
+  return payload?.id ?? null;
 }
 
 export async function sendLoginOtpEmail(input: {
   email: string;
   fullName: string;
   code: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<
+  | { ok: true; emailDelivered: true }
+  | { ok: true; emailDelivered: false; setupMode: true }
+  | { ok: false; error: string }
+> {
+  const expiresMinutes = Math.floor(OTP_TTL_SECONDS / 60);
+  const guest = input.fullName || "there";
+  const { subject, html, text } = buildLoginOtpEmailContent({
+    guestName: guest,
+    otpCode: input.code,
+    expiresMinutes,
+  });
+
+  // Prefer env credentials first so login OTP works even when CMS SMTP table
+  // grants/RLS block the service role (common before the SMTP patch is applied).
+  const env = readSmtpEnvFallback();
+  const directErrors: string[] = [];
+
+  if (env.resendApiKey && env.resendFromEmail) {
+    const direct = await sendViaResend(env.resendApiKey, {
+      to: input.email,
+      subject,
+      html,
+      text,
+      fromEmail: env.resendFromEmail,
+      fromName: env.resendFromName,
+      replyTo: env.resendReplyTo || undefined,
+      tags: ["otp_security", "login_otp"],
+    });
+    if (direct.ok) {
+      console.info(
+        `[NGK MFA] OTP emailed via Resend to ${input.email} (id=${direct.messageId ?? "n/a"})`,
+      );
+      return { ok: true, emailDelivered: true };
+    }
+    directErrors.push(direct.error ?? "Resend send failed.");
+    console.error(`[NGK MFA] Resend env send failed: ${direct.error}`);
+  }
+
+  if (env.postmarkServerToken && env.postmarkFromEmail) {
+    const direct = await sendViaPostmark(env.postmarkServerToken, {
+      to: input.email,
+      subject,
+      html,
+      text,
+      fromEmail: env.postmarkFromEmail,
+      fromName: env.postmarkFromName,
+      replyTo: env.postmarkReplyTo || undefined,
+      messageStream: env.postmarkMessageStream,
+      tags: ["otp_security", "login_otp"],
+    });
+    if (direct.ok) {
+      console.info(
+        `[NGK MFA] OTP emailed via Postmark to ${input.email} (id=${direct.messageId ?? "n/a"})`,
+      );
+      return { ok: true, emailDelivered: true };
+    }
+    directErrors.push(direct.error ?? "Postmark send failed.");
+    console.error(`[NGK MFA] Postmark env send failed: ${direct.error}`);
+  }
+
   const result = await sendEmail({
     category: "otp_security",
     templateKey: "login_otp",
     to: input.email,
     variables: {
-      guest_name: input.fullName || "there",
+      guest_name: guest,
       otp_code: input.code,
-      expires_minutes: String(Math.floor(OTP_TTL_SECONDS / 60)),
+      expires_minutes: String(expiresMinutes),
     },
   });
 
-  if (!result.ok) {
-    // Fallback plain content if CMS template/SMTP routing is incomplete.
-    const fallback = await sendEmail({
-      category: "otp_security",
-      to: input.email,
-      subject: `Your NGK Tours verification code: ${input.code}`,
-      html: `<p>Hi ${input.fullName || "there"},</p><p>Your verification code is <strong>${input.code}</strong>.</p><p>It expires in ${Math.floor(OTP_TTL_SECONDS / 60)} minutes.</p>`,
-      text: `Hi ${input.fullName || "there"},\n\nYour verification code is ${input.code}.\nIt expires in ${Math.floor(OTP_TTL_SECONDS / 60)} minutes.`,
-    });
-    if (!fallback.ok) {
-      // Local/dev escape hatch: print OTP so MFA does not brick first-time setup
-      // when CMS SMTP has not been configured yet.
-      if (process.env.NODE_ENV !== "production") {
-        console.info(
-          `[NGK MFA] Email delivery unavailable (${fallback.error ?? result.error}). Dev OTP for ${input.email}: ${input.code}`,
-        );
-        return { ok: true };
-      }
-      return {
-        ok: false,
-        error:
-          fallback.error ??
-          result.error ??
-          "Unable to send OTP email. Configure CMS → Settings → SMTP or RESEND_API_KEY / POSTMARK_SERVER_TOKEN.",
-      };
-    }
+  if (result.ok) {
+    return { ok: true, emailDelivered: true };
   }
 
-  return { ok: true };
+  // Fallback plain content if CMS template/SMTP routing is incomplete.
+  const fallback = await sendEmail({
+    category: "otp_security",
+    to: input.email,
+    subject,
+    html,
+    text,
+  });
+
+  if (fallback.ok) {
+    return { ok: true, emailDelivered: true };
+  }
+
+  const combinedError =
+    directErrors[0] ??
+    fallback.error ??
+    result.error ??
+    "Unable to send OTP email. Set RESEND_API_KEY + RESEND_FROM_EMAIL in Vercel / .env.local.";
+
+  // Local/dev escape hatch: allow OTP page to display the code when SMTP is unset.
+  if (process.env.NODE_ENV !== "production") {
+    console.info(
+      `[NGK MFA] Email delivery unavailable (${combinedError}). Setup OTP for ${input.email}: ${input.code}`,
+    );
+    return { ok: true, emailDelivered: false, setupMode: true };
+  }
+
+  return {
+    ok: false,
+    error: combinedError,
+  };
 }
 
 export async function consumeOtpSendBudget(userId: string): Promise<boolean> {
