@@ -1,6 +1,7 @@
 import { Suspense } from "react";
+import { CmsConfigMissing } from "@/components/cms/CmsConfigMissing";
 import { getVerifiedStaffContext } from "@/lib/auth/staff-auth";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createOptionalSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutStaffAction } from "./actions";
 import { LoginFormClient } from "./LoginFormClient";
 
@@ -26,7 +27,13 @@ async function LoginContent({ searchParams }: LoginPageProps) {
   const errorCode = firstParam(resolvedParams.error);
   const statusCode = firstParam(resolvedParams.status);
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await createOptionalSupabaseServerClient();
+  if (!supabase) {
+    return (
+      <CmsConfigMissing title="Admin authentication is not configured" />
+    );
+  }
+
   const staffContext = await getVerifiedStaffContext(supabase);
 
   if (staffContext) {

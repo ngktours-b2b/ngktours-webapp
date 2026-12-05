@@ -3,7 +3,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { getSupabasePublicEnv } from "@/lib/env";
+import { getOptionalSupabasePublicEnv, getSupabasePublicEnv } from "@/lib/env";
 import type { Database } from "@/types/database.types";
 
 /**
@@ -35,4 +35,20 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient<Datab
       },
     },
   });
+}
+
+/**
+ * Same as createSupabaseServerClient(), but returns null when Supabase public env
+ * is not configured or cannot be validated. Use on login/bootstrap pages so missing
+ * or invalid Vercel env vars render a configuration message instead of crashing.
+ */
+export async function createOptionalSupabaseServerClient(): Promise<SupabaseClient<Database> | null> {
+  try {
+    if (!getOptionalSupabasePublicEnv()) {
+      return null;
+    }
+    return await createSupabaseServerClient();
+  } catch {
+    return null;
+  }
 }

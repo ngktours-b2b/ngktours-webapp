@@ -3,12 +3,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { CmsConfigMissing } from "@/components/cms/CmsConfigMissing";
 import { CmsLoginForm } from "@/components/cms/CmsLoginForm";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { DEFAULT_BRANDING } from "@/lib/brand";
 import { loadBrandingSettings } from "@/lib/cms/branding";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createOptionalSupabaseServerClient } from "@/lib/supabase/server";
 import type { BrandingSettings } from "@/types/branding";
 
 export const metadata: Metadata = {
@@ -16,7 +17,11 @@ export const metadata: Metadata = {
 };
 
 async function CmsLoginGate() {
-  const supabase = await createSupabaseServerClient();
+  const supabase = await createOptionalSupabaseServerClient();
+  if (!supabase) {
+    return <CmsConfigMissing />;
+  }
+
   const staffContext = await getVerifiedCmsContext(supabase);
 
   if (staffContext) {

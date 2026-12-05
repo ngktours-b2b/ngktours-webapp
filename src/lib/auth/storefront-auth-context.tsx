@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
 
@@ -36,6 +37,10 @@ export function StorefrontAuthProvider({
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
+      if (!getOptionalSupabasePublicEnv()) {
+        setUser(null);
+        return;
+      }
       const supabase = createSupabaseBrowserClient();
       const {
         data: { user: authUser },
@@ -89,25 +94,33 @@ export function StorefrontAuthProvider({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const supabase = createSupabaseBrowserClient();
+    if (!getOptionalSupabasePublicEnv()) {
+      return;
+    }
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event) => {
-      if (cancelled) return;
-      if (event === "SIGNED_OUT") {
-        setUser(null);
-        return;
-      }
-      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
-        void refresh();
-      }
-    });
+    let cancelled = false;
+    let subscription: { unsubscribe: () => void } | null = null;
+
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const authState = supabase.auth.onAuthStateChange((event) => {
+        if (cancelled) return;
+        if (event === "SIGNED_OUT") {
+          setUser(null);
+          return;
+        }
+        if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+          void refresh();
+        }
+      });
+      subscription = authState.data.subscription;
+    } catch {
+      // Missing/invalid public Supabase env — keep initialUser and skip live auth sync.
+    }
 
     return () => {
       cancelled = true;
-      subscription.unsubscribe();
+      subscription?.unsubscribe();
     };
   }, [refresh]);
 

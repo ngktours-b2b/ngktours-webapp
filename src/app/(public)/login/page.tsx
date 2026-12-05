@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { StorefrontAuthPanel } from "@/components/auth/StorefrontAuthPanel";
 import { StorefrontLoginPageClient } from "@/components/auth/StorefrontLoginPageClient";
+import { CmsConfigMissing } from "@/components/cms/CmsConfigMissing";
 import { resolveSafeReturnPath } from "@/lib/auth/safe-return-path";
 import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createOptionalSupabaseServerClient } from "@/lib/supabase/server";
 import "@/styles/pages/auth/auth.css";
 
 export const metadata: Metadata = {
@@ -24,7 +25,11 @@ async function StorefrontAuthGate({
   const params = await searchParams;
   const returnTo = resolveSafeReturnPath(params.next);
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await createOptionalSupabaseServerClient();
+  if (!supabase) {
+    return <CmsConfigMissing title="Storefront sign-in is not configured" />;
+  }
+
   const user = await getVerifiedStorefrontUserContext(supabase);
   if (user) {
     redirect(returnTo);
