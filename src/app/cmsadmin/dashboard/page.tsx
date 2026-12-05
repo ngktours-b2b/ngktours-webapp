@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
-import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
-import { loadBrandingSettings } from "@/lib/cms/branding";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
+import { getCachedBrandingSettings } from "@/lib/cms/branding";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -72,14 +71,16 @@ function formatRoleLabel(slug: string): string {
 }
 
 export default async function CmsDashboardPage() {
-  const supabase = await createSupabaseServerClient();
-  const staff = await getVerifiedCmsContext(supabase);
+  const [staff, brandingResult] = await Promise.all([
+    getCachedVerifiedCmsContext(),
+    getCachedBrandingSettings(),
+  ]);
 
   if (!staff) {
     redirect("/cmsadmin");
   }
 
-  const { branding } = await loadBrandingSettings(supabase);
+  const { branding } = brandingResult;
   const displayName = staff.fullName.trim() || staff.email;
 
   return (

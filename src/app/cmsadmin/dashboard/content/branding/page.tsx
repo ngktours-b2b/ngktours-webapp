@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BrandingSettingsClient } from "@/components/cms/BrandingSettingsClient";
-import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
-import { loadBrandingSettings } from "@/lib/cms/branding";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
+import { getCachedBrandingSettings } from "@/lib/cms/branding";
 
 export const metadata: Metadata = {
   title: "Branding",
 };
 
 export default async function CmsBrandingSettingsPage() {
-  const supabase = await createSupabaseServerClient();
-  const staff = await getVerifiedCmsContext(supabase);
+  const [staff, brandingResult] = await Promise.all([
+    getCachedVerifiedCmsContext(),
+    getCachedBrandingSettings(),
+  ]);
 
   if (!staff) {
     redirect("/cmsadmin");
@@ -33,7 +34,7 @@ export default async function CmsBrandingSettingsPage() {
     redirect("/cmsadmin/dashboard");
   }
 
-  const { branding, migrationPending } = await loadBrandingSettings(supabase);
+  const { branding, migrationPending } = brandingResult;
 
   return (
     <BrandingSettingsClient

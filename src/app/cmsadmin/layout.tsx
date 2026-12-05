@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { BRAND_NAME } from "@/lib/brand";
 
-export const instant = false;
+// Keep Instant Navigation enabled for CMS. `instant = false` is reserved for
+// booking/invoice provider layouts, not the staff dashboard shell.
 
 export const metadata: Metadata = {
   title: {

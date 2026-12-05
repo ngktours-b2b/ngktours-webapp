@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { MediaStorageSettingsClient } from "@/components/cms/MediaStorageSettingsClient";
-import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
+import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import {
   getMediaStorageEnvStatus,
   loadMediaLibraryStats,
@@ -15,8 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CmsMediaStorageSettingsPage() {
-  const supabase = await createSupabaseServerClient();
-  const staff = await getVerifiedCmsContext(supabase);
+  const staff = await getCachedVerifiedCmsContext();
 
   if (!staff) {
     redirect("/cmsadmin");
@@ -26,6 +25,7 @@ export default async function CmsMediaStorageSettingsPage() {
     redirect("/cmsadmin/dashboard");
   }
 
+  const supabase = await createSupabaseServerClient();
   const [{ settings, migrationPending }, { stats }] = await Promise.all([
     loadMediaStorageSettings(supabase),
     loadMediaLibraryStats(supabase),

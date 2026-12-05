@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cache } from "react";
 import { buildBrandSiteUrl, DEFAULT_BRANDING } from "@/lib/brand";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -71,3 +72,10 @@ export async function loadBrandingSettings(
     return { branding: DEFAULT_BRANDING, migrationPending: false };
   }
 }
+
+/**
+ * Request-memoized branding load for CMS layouts/pages.
+ */
+export const getCachedBrandingSettings = cache(async () => {
+  return loadBrandingSettings();
+});

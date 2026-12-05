@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { RbacTabsClient } from "@/components/cms/RbacTabsClient";
-import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
+import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { loadPortalRbacData } from "@/lib/cms/rbac-data";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { PortalType } from "@/types/rbac";
@@ -19,8 +19,7 @@ function resolvePortal(raw: string | undefined): PortalType {
 }
 
 export default async function RolesRbacPage({ searchParams }: RbacPageProps) {
-  const supabase = await createSupabaseServerClient();
-  const staff = await getVerifiedCmsContext(supabase);
+  const staff = await getCachedVerifiedCmsContext();
 
   if (!staff) {
     redirect("/cmsadmin");
@@ -40,6 +39,7 @@ export default async function RolesRbacPage({ searchParams }: RbacPageProps) {
   const params = await searchParams;
   const initialPortal = resolvePortal(params.portal);
 
+  const supabase = await createSupabaseServerClient();
   const [cms, tms] = await Promise.all([
     loadPortalRbacData(supabase, "cms"),
     loadPortalRbacData(supabase, "tms"),

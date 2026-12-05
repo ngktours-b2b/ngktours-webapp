@@ -1,6 +1,8 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cache } from "react";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import type { VerifiedStaffContext, VerifiedStorefrontUser } from "@/types/rbac";
 
@@ -29,11 +31,20 @@ export async function getVerifiedStaffContext(
     return null;
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id, email, full_name, account_type, status")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [profileResult, userRolesResult] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, email, full_name, account_type, status")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("user_roles")
+      .select("role_id, roles(slug, is_active)")
+      .eq("user_id", user.id),
+  ]);
+
+  const { data: profile, error: profileError } = profileResult;
+  const { data: userRoles, error: userRolesError } = userRolesResult;
 
   if (
     profileError ||
@@ -43,11 +54,6 @@ export async function getVerifiedStaffContext(
   ) {
     return null;
   }
-
-  const { data: userRoles, error: userRolesError } = await supabase
-    .from("user_roles")
-    .select("role_id, roles(slug, is_active)")
-    .eq("user_id", user.id);
 
   if (userRolesError || !userRoles) {
     return null;
@@ -142,6 +148,17 @@ export async function getVerifiedCmsContext(
 
   return null;
 }
+
+/**
+ * Request-memoized CMS auth check. Layout + page can call this safely without
+ * repeating getUser/profile/roles/permission round-trips in the same render.
+ */
+export const getCachedVerifiedCmsContext = cache(
+  async (): Promise<VerifiedStaffContext | null> => {
+    const supabase = await createSupabaseServerClient();
+    return getVerifiedCmsContext(supabase);
+  },
+);
 
 function isNonEmptyStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");

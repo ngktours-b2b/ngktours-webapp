@@ -1,36 +1,33 @@
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { CmsDashboardShell } from "@/components/cms/CmsDashboardShell";
-import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
-import { loadBrandingSettings } from "@/lib/cms/branding";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  CmsDashboardShellSkeleton,
+  CmsPageContentSkeleton,
+} from "@/components/cms/CmsPageContentSkeleton";
+import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
+import { getCachedBrandingSettings } from "@/lib/cms/branding";
 
 async function ProtectedCmsLayoutGate({ children }: { children: ReactNode }) {
-  const supabase = await createSupabaseServerClient();
-  const staff = await getVerifiedCmsContext(supabase);
+  const [staff, brandingResult] = await Promise.all([
+    getCachedVerifiedCmsContext(),
+    getCachedBrandingSettings(),
+  ]);
 
   if (!staff) {
     redirect("/cmsadmin");
   }
 
-  const { branding } = await loadBrandingSettings(supabase);
-
   return (
-    <CmsDashboardShell staff={staff} branding={branding}>
-      {children}
+    <CmsDashboardShell staff={staff} branding={brandingResult.branding}>
+      <Suspense fallback={<CmsPageContentSkeleton />}>{children}</Suspense>
     </CmsDashboardShell>
   );
 }
 
 export default function CmsDashboardLayout({ children }: { children: ReactNode }) {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen w-full items-center justify-center bg-slate-50">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600" />
-        </div>
-      }
-    >
+    <Suspense fallback={<CmsDashboardShellSkeleton />}>
       <ProtectedCmsLayoutGate>{children}</ProtectedCmsLayoutGate>
     </Suspense>
   );
