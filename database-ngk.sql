@@ -1253,6 +1253,8 @@ BEGIN
   END IF;
 
   PERFORM pg_catalog.set_config('ngk.audit_actor_email', 'system:cli-bootstrap', true);
+  -- Trusted CLI/bootstrap path: allow system-scoped Super Admin assignment triggers.
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
   PERFORM public.lock_super_admin_guard();
 
   SELECT r.id
@@ -2513,7 +2515,7 @@ BEGIN
   END IF;
 
   v_is_internal_admin_rpc := (
-    CURRENT_USER = 'postgres'
+    CURRENT_USER IN ('postgres', 'supabase_admin')
     AND pg_catalog.current_setting('ngk.internal_admin_rpc', true) = '1'
   );
 
@@ -2538,7 +2540,9 @@ BEGIN
         USING ERRCODE = '42501';
     END IF;
 
-    IF v_role_scope IS DISTINCT FROM v_target_account_type THEN
+    -- system-scoped roles (super_admin) may be assigned to staff profiles
+    IF v_role_scope IS DISTINCT FROM v_target_account_type
+       AND NOT (v_role_scope = 'system' AND v_target_account_type = 'staff') THEN
       RAISE EXCEPTION 'Role scope must match target profile account type'
         USING ERRCODE = 'P0001';
     END IF;
@@ -2641,7 +2645,8 @@ BEGIN
     IF v_role_active IS DISTINCT FROM true THEN
       RAISE EXCEPTION 'Inactive roles cannot be assigned' USING ERRCODE = '42501';
     END IF;
-    IF v_role_scope IS DISTINCT FROM p_account_type THEN
+    IF v_role_scope IS DISTINCT FROM p_account_type
+       AND NOT (v_role_scope = 'system' AND p_account_type = 'staff') THEN
       RAISE EXCEPTION 'Role scope must match target account type' USING ERRCODE = 'P0001';
     END IF;
     IF v_role_slug = 'super_admin' AND NOT v_is_super_admin THEN
@@ -2755,7 +2760,8 @@ BEGIN
     IF v_role_active IS DISTINCT FROM true THEN
       RAISE EXCEPTION 'Inactive roles cannot be assigned' USING ERRCODE = '42501';
     END IF;
-    IF v_role_scope IS DISTINCT FROM v_target_account_type THEN
+    IF v_role_scope IS DISTINCT FROM v_target_account_type
+       AND NOT (v_role_scope = 'system' AND v_target_account_type = 'staff') THEN
       RAISE EXCEPTION 'Role scope must match target account type' USING ERRCODE = 'P0001';
     END IF;
     IF v_role_slug = 'super_admin' AND NOT v_is_super_admin THEN

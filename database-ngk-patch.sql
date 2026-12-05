@@ -1,189 +1,203 @@
 -- ============================================================================
 -- NGK Tours - LATEST SCHEMA PATCH (operator apply file)
 -- ============================================================================
--- Three-file schema workflow (always keep all three in sync on DB changes):
---   1) database-ngk.sql                              = FULL consolidated schema
---   2) database-ngk-patch.sql                        = SMALL latest incremental patch
---   3) supabase/migrations/<timestamp>_<nn>_<name>.sql = versioned patch copy (always add)
+-- Current patch: Migration 12 - allow system-scoped Super Admin assignment to staff
+-- Fixes bootstrap/seed failure:
+--   ERROR: Role scope must match target profile account type
+-- Versioned copy: supabase/migrations/20261205000006_12_fix_super_admin_scope_assign.sql
 --
--- How to apply this patch:
---   Open Supabase SQL Editor -> paste this entire file -> Run.
---   Do NOT re-run the full database-ngk.sql unless bootstrapping a new empty database.
---
--- Current patch: Migration 11 - restore missing dual-portal columns/seeds in consolidated schema
--- Fixes: ERROR 42703 column "portal" of relation "permissions" does not exist
--- Versioned copy: supabase/migrations/20261205000005_11_fix_dual_portal_permissions_column.sql
+-- Apply in Supabase SQL Editor, then run: npm run seed:cms-admin
 -- ============================================================================
 
--- 1. Add portal column to roles and permissions (idempotent)
-ALTER TABLE public.roles
-  ADD COLUMN IF NOT EXISTS portal text NOT NULL DEFAULT 'cms';
-
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'roles_portal_chk'
-  ) THEN
-    ALTER TABLE public.roles
-      ADD CONSTRAINT roles_portal_chk CHECK (portal IN ('cms', 'tms'));
-  END IF;
-END
-$$;
-
-CREATE INDEX IF NOT EXISTS roles_portal_is_active_idx
-  ON public.roles (portal, is_active);
-
-ALTER TABLE public.permissions
-  ADD COLUMN IF NOT EXISTS portal text NOT NULL DEFAULT 'cms';
-
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'permissions_portal_chk'
-  ) THEN
-    ALTER TABLE public.permissions
-      ADD CONSTRAINT permissions_portal_chk CHECK (portal IN ('cms', 'tms'));
-  END IF;
-END
-$$;
-
-CREATE INDEX IF NOT EXISTS permissions_portal_module_idx
-  ON public.permissions (portal, module);
-
--- 2. Tag existing roles / permissions
-UPDATE public.roles
-SET portal = 'cms'
-WHERE slug IN ('super_admin', 'admin', 'content_manager');
-
-UPDATE public.roles
-SET portal = 'tms'
-WHERE slug IN ('operations_staff', 'finance_staff', 'agent_manager');
-
-UPDATE public.permissions
-SET portal = 'cms'
-WHERE code IN (
-  'dashboard.view',
-  'users.read',
-  'users.manage',
-  'roles.read',
-  'roles.manage',
-  'audit.read',
-  'cms.pages.manage',
-  'cms.content.manage',
-  'cms.media.manage',
-  'cms.seo.manage',
-  'cms.navigation.manage',
-  'cms.blog.manage'
-);
-
-UPDATE public.permissions
-SET portal = 'tms'
-WHERE code IN (
-  'tms.tours.manage',
-  'tms.packages.manage',
-  'tms.hotels.manage',
-  'tms.transfers.manage',
-  'agents.manage',
-  'erp.reports.read',
-  'erp.records.manage'
-);
-
--- 3. Seed dedicated TMS roles
-INSERT INTO public.roles (slug, name, description, scope, portal, is_system, is_active)
-VALUES
-  ('tms_admin', 'TMS Admin', 'Full TMS office administration across reservations, inventory, accounts, and B2B agents.', 'staff', 'tms', true, true),
-  ('tms_accounts', 'TMS Accounts', 'Office accounts and finance staff managing invoices, payments, and ERP reports.', 'staff', 'tms', true, true),
-  ('tms_reservation', 'TMS Reservation', 'Office reservation team managing customer and agency bookings, tours, hotels, and transfers.', 'staff', 'tms', true, true),
-  ('b2b_agent', 'B2B Agent', 'External B2B travel agency user with access to agent portal, net rates, and own bookings.', 'agent', 'tms', true, true)
-ON CONFLICT (slug) DO UPDATE
-  SET name = EXCLUDED.name,
-      description = EXCLUDED.description,
-      scope = EXCLUDED.scope,
-      portal = EXCLUDED.portal,
-      is_system = EXCLUDED.is_system,
-      is_active = EXCLUDED.is_active;
-
--- 4. Seed granular TMS permissions
-INSERT INTO public.permissions (code, module, portal, name, description)
-VALUES
-  ('tms.dashboard.view', 'tms', 'tms', 'View TMS Dashboard', 'Access the TMS portal workspace and overview.'),
-  ('tms.bookings.read', 'tms', 'tms', 'View TMS Bookings', 'View customer and B2B agency reservations.'),
-  ('tms.bookings.manage', 'tms', 'tms', 'Manage TMS Bookings', 'Create, update, confirm, and cancel reservations.'),
-  ('tms.accounts.read', 'accounts', 'tms', 'View Accounts & Invoices', 'View invoices, receipts, and agency statements.'),
-  ('tms.accounts.manage', 'accounts', 'tms', 'Manage Accounts & Payments', 'Record payments, adjust credit limits, and reconcile accounts.'),
-  ('tms.agent.portal', 'agents', 'tms', 'Access B2B Agent Portal', 'Log into the B2B Agent portal to view net rates and manage own bookings.')
-ON CONFLICT (code) DO UPDATE
-  SET module = EXCLUDED.module,
-      portal = EXCLUDED.portal,
-      name = EXCLUDED.name,
-      description = EXCLUDED.description;
-
-WITH desired_mappings (role_slug, permission_code) AS (
-  VALUES
-    ('super_admin', 'tms.dashboard.view'),
-    ('super_admin', 'tms.bookings.read'),
-    ('super_admin', 'tms.bookings.manage'),
-    ('super_admin', 'tms.accounts.read'),
-    ('super_admin', 'tms.accounts.manage'),
-    ('super_admin', 'tms.agent.portal'),
-    ('tms_admin', 'tms.dashboard.view'),
-    ('tms_admin', 'tms.bookings.read'),
-    ('tms_admin', 'tms.bookings.manage'),
-    ('tms_admin', 'tms.tours.manage'),
-    ('tms_admin', 'tms.packages.manage'),
-    ('tms_admin', 'tms.hotels.manage'),
-    ('tms_admin', 'tms.transfers.manage'),
-    ('tms_admin', 'agents.manage'),
-    ('tms_admin', 'tms.accounts.read'),
-    ('tms_admin', 'tms.accounts.manage'),
-    ('tms_admin', 'erp.reports.read'),
-    ('tms_admin', 'erp.records.manage'),
-    ('tms_accounts', 'tms.dashboard.view'),
-    ('tms_accounts', 'tms.bookings.read'),
-    ('tms_accounts', 'tms.accounts.read'),
-    ('tms_accounts', 'tms.accounts.manage'),
-    ('tms_accounts', 'erp.reports.read'),
-    ('tms_accounts', 'erp.records.manage'),
-    ('tms_reservation', 'tms.dashboard.view'),
-    ('tms_reservation', 'tms.bookings.read'),
-    ('tms_reservation', 'tms.bookings.manage'),
-    ('tms_reservation', 'tms.tours.manage'),
-    ('tms_reservation', 'tms.packages.manage'),
-    ('tms_reservation', 'tms.hotels.manage'),
-    ('tms_reservation', 'tms.transfers.manage'),
-    ('b2b_agent', 'tms.dashboard.view'),
-    ('b2b_agent', 'tms.agent.portal'),
-    ('b2b_agent', 'tms.bookings.read'),
-    ('b2b_agent', 'tms.accounts.read')
-)
-INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
-SELECT r.id, p.id, NULL
-FROM desired_mappings dm
-INNER JOIN public.roles r ON r.slug = dm.role_slug
-INNER JOIN public.permissions p ON p.code = dm.permission_code
-ON CONFLICT (role_id, permission_id) DO NOTHING;
-
--- 5. CMS portal helper used by later CMS modules
-CREATE OR REPLACE FUNCTION public.current_user_has_cms_access()
-RETURNS boolean
-LANGUAGE sql
-STABLE
+CREATE OR REPLACE FUNCTION public.guard_user_roles_mutations()
+RETURNS trigger
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.profiles p
-    INNER JOIN public.user_roles ur ON ur.user_id = p.id
-    INNER JOIN public.roles r ON r.id = ur.role_id
-    WHERE p.id = auth.uid()
-      AND p.account_type = 'staff'
-      AND p.status = 'active'
-      AND r.is_active = true
-      AND (r.slug = 'super_admin' OR r.portal = 'cms')
-  )
-  AND public.current_user_has_permission('dashboard.view');
+DECLARE
+  v_target_account_type text;
+  v_role_is_active boolean;
+  v_role_scope text;
+  v_is_internal_admin_rpc boolean;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'Updating user_roles rows is prohibited; use INSERT or DELETE'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_is_internal_admin_rpc := (
+    CURRENT_USER IN ('postgres', 'supabase_admin')
+    AND pg_catalog.current_setting('ngk.internal_admin_rpc', true) = '1'
+  );
+
+  IF TG_OP = 'INSERT' THEN
+    SELECT p.account_type
+      INTO v_target_account_type
+      FROM public.profiles p
+     WHERE p.id = NEW.user_id;
+
+    IF v_target_account_type NOT IN ('staff', 'agent') THEN
+      RAISE EXCEPTION 'Roles may only be assigned to staff or agent profiles'
+        USING ERRCODE = '42501';
+    END IF;
+
+    SELECT r.is_active, r.scope
+      INTO v_role_is_active, v_role_scope
+      FROM public.roles r
+     WHERE r.id = NEW.role_id;
+
+    IF v_role_is_active IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Inactive roles cannot be assigned'
+        USING ERRCODE = '42501';
+    END IF;
+
+    -- system-scoped roles (super_admin) may be assigned to staff profiles
+    IF v_role_scope IS DISTINCT FROM v_target_account_type
+       AND NOT (v_role_scope = 'system' AND v_target_account_type = 'staff') THEN
+      RAISE EXCEPTION 'Role scope must match target profile account type'
+        USING ERRCODE = 'P0001';
+    END IF;
+
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc THEN
+      IF NOT public.current_user_can_assign_user_role(NEW.user_id, NEW.role_id) THEN
+        RAISE EXCEPTION 'Insufficient permissions to assign this role'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    IF auth.uid() IS NOT NULL THEN
+      NEW.assigned_by := auth.uid();
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF auth.uid() IS NOT NULL AND NOT v_is_internal_admin_rpc THEN
+      IF NOT public.current_user_can_revoke_user_role(OLD.user_id, OLD.role_id) THEN
+        RAISE EXCEPTION 'Insufficient permissions to revoke this role'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    RETURN OLD;
+  END IF;
+
+  RETURN NULL;
+END;
 $$;
 
-REVOKE ALL ON FUNCTION public.current_user_has_cms_access() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.current_user_has_cms_access() TO authenticated;
+CREATE OR REPLACE FUNCTION public.bootstrap_first_super_admin(
+  p_user_id uuid,
+  p_email text,
+  p_full_name text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_email text;
+  v_full_name text;
+  v_auth_email text;
+  v_super_admin_role_id uuid;
+  v_already_same_super_admin boolean;
+BEGIN
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'p_user_id is required' USING ERRCODE = '22023';
+  END IF;
+
+  v_email := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_email, '')));
+  v_full_name := pg_catalog.btrim(COALESCE(p_full_name, ''));
+
+  IF v_email = '' THEN
+    RAISE EXCEPTION 'p_email must be non-blank' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_full_name = '' THEN
+    RAISE EXCEPTION 'p_full_name must be non-blank' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_catalog.set_config('ngk.audit_actor_email', 'system:cli-bootstrap', true);
+  PERFORM pg_catalog.set_config('ngk.internal_admin_rpc', '1', true);
+  PERFORM public.lock_super_admin_guard();
+
+  SELECT r.id
+    INTO v_super_admin_role_id
+    FROM public.roles r
+   WHERE r.slug = 'super_admin'
+     AND r.is_active = true;
+
+  IF v_super_admin_role_id IS NULL THEN
+    RAISE EXCEPTION 'Active super_admin role not found; ensure RBAC seed migration ran'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  IF public.internal_has_active_super_admin() THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.profiles p
+      INNER JOIN public.user_roles ur ON ur.user_id = p.id
+      WHERE p.id = p_user_id
+        AND p.email = v_email
+        AND p.account_type = 'staff'
+        AND p.status = 'active'
+        AND ur.role_id = v_super_admin_role_id
+    )
+    INTO v_already_same_super_admin;
+
+    IF v_already_same_super_admin THEN
+      RETURN jsonb_build_object(
+        'status', 'already_bootstrapped',
+        'user_id', p_user_id,
+        'email', v_email
+      );
+    END IF;
+
+    RAISE EXCEPTION 'BOOTSTRAP_ALREADY_COMPLETED: An active Super Admin already exists'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT pg_catalog.lower(pg_catalog.btrim(COALESCE(u.email, '')))
+    INTO v_auth_email
+    FROM auth.users u
+   WHERE u.id = p_user_id;
+
+  IF NOT FOUND OR v_auth_email IS DISTINCT FROM v_email THEN
+    RAISE EXCEPTION 'Target auth.users record not found or email mismatch for %', p_user_id
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  INSERT INTO public.profiles (id, email, full_name, account_type, status)
+  VALUES (p_user_id, v_email, v_full_name, 'staff', 'active')
+  ON CONFLICT (id) DO UPDATE
+    SET full_name = EXCLUDED.full_name,
+        account_type = 'staff',
+        status = 'active';
+
+  INSERT INTO public.user_roles (user_id, role_id, assigned_by)
+  VALUES (p_user_id, v_super_admin_role_id, NULL)
+  ON CONFLICT (user_id, role_id) DO NOTHING;
+
+  PERFORM public.internal_write_audit_log(
+    NULL,
+    'system:cli-bootstrap',
+    'super_admin.bootstrapped',
+    'profile',
+    p_user_id::text,
+    jsonb_build_object(
+      'email', v_email,
+      'full_name', v_full_name,
+      'role_slug', 'super_admin'
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'status', 'bootstrapped',
+    'user_id', p_user_id,
+    'email', v_email
+  );
+END;
+$$;
