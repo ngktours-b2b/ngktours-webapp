@@ -41,20 +41,89 @@ alwaysApply: true
 
 ## Security Standards
 
-- Keep all secrets, database credentials, supplier API keys/tokens, and payment credentials strictly server-side (environment variables / secret manager); never expose them to client bundles.
-- Enforce authentication and authorization on the server; protect customer bookings, invoices, and personal information from unauthorized access.
-- Validate and sanitize all user and external inputs on the server; apply rate limiting to sensitive operations (auth, booking submission, payment, lookup) where appropriate.
-- Never trust client-submitted prices, totals, discounts, availability, or booking/payment status — recompute and verify authoritatively on the server.
-- Log safely: never log credentials, tokens, payment details, or sensitive personal data.
+### 1. Secrets & Key Management
+- Keep all secrets, database credentials, supplier API keys/tokens, payment credentials, and Supabase `service_role` keys strictly server-side (environment variables / secret manager); never expose them to client bundles (`NEXT_PUBLIC_*` must only hold public keys like Supabase `anon` key) or mobile app binaries.
+- Never hardcode secrets, tokens, or test credentials in source code, comments, or Cursor-generated mocks.
+- For future external APIs and supplier integrations, authenticate internal service-to-service requests using HMAC signatures or mTLS rather than static shared keys where supported.
+
+### 2. Authentication & Session Security (Web & Mobile)
+- Enforce authentication and authorization on the server for all protected routes, Server Actions, and API endpoints; never rely solely on client-side route guards.
+- **Web (Next.js + Supabase SSR):** Manage sessions exclusively via `HttpOnly`, `Secure`, `SameSite=Lax` cookies (`@supabase/ssr`). Never store JWTs or refresh tokens in `localStorage` or `sessionStorage`.
+- **Mobile (React Native / Expo):** Store tokens exclusively in hardware-backed encrypted storage (`expo-secure-store` / iOS Keychain / Android Keystore); never use unencrypted `AsyncStorage` for credentials or tokens.
+- Enforce MFA (TOTP/WebAuthn) for administrative/staff accounts and use short-lived JWTs with refresh token rotation enabled.
+
+### 3. Database & Authorization (Supabase PostgreSQL & RLS)
+- Enable **Row-Level Security (RLS)** on 100% of database tables (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) with a default-deny posture; never leave tables public without explicit policies.
+- Protect customer bookings, invoices, and personal information from unauthorized access (IDOR prevention) by scoping queries via `auth.uid()` in RLS policies and verifying resource ownership on the server.
+- Restrict the Supabase `service_role` client strictly to isolated server-side administrative workflows and webhooks; default to scoped user clients for user-initiated actions.
+- Use parameterized queries via the Supabase client or typed ORMs (Drizzle/Prisma); never concatenate user input into raw SQL strings.
+- Encrypt highly sensitive PII/credentials at the column level (Supabase Vault / `pgsodium`) in addition to encryption at rest and TLS 1.3 in transit.
+
+### 4. Business Logic Integrity (Bookings, Payments & Suppliers)
+- **Zero-Trust Client Pricing:** Never trust client-submitted prices, totals, taxes, discounts, promo codes, availability, or booking/payment status — recompute and verify all amounts and availability authoritatively on the server against database/supplier records before creating payment intents or confirming bookings.
+- **Webhook & Callback Verification:** Cryptographically verify signatures (e.g., Stripe, payment gateways, supplier webhooks) and enforce idempotency keys before updating booking or invoice statuses.
+
+### 5. Input Validation, XSS & Edge Protection (Next.js + Redis)
+- Validate and sanitize all user, webhook, and external supplier API inputs on the server using strict **Zod** schemas (enforcing types, lengths, formats, and enums) before processing.
+- Sanitize any user-generated HTML/rich text with `DOMPurify` before rendering; avoid `dangerouslySetInnerHTML`.
+- Apply distributed sliding-window **rate limiting via Redis** (Upstash) to sensitive operations: authentication (`/login`, `/signup`, `/reset-password`), booking submissions, payment attempts, coupon/lookup endpoints, and public APIs.
+- Maintain strict HTTP security headers in `next.config.js` (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
+
+### 6. File Storage & Media Security (Cloudflare R2 & Private Documents)
+- Public website media: Store branding, logos, tour images, hotel images, transfer images, package galleries, destination images and other public CMS-managed assets in Cloudflare R2.
+
+- Private customer documents: Store passports, IDs, confidential invoices and other sensitive customer uploads in private Supabase Storage buckets unless another private storage architecture is explicitly approved.
+
+- Never store sensitive customer documents in publicly accessible R2 buckets.
+
+- Generate short-lived R2 presigned upload URLs on the server for authorized CMS uploads. Never expose R2 secret access keys to browsers or mobile applications.
+
+- Authenticate and authorize every upload request. Validate the user's CMS role and permissions before issuing an upload URL.
+- Restrict upload permissions to the intended bucket and allowed object-key prefix. Do not allow arbitrary bucket access.
+- Validate file MIME types using file signatures/magic bytes, not extensions alone.
+- Enforce strict file-size limits, allowed file types and image dimension limits.
+- Sanitize filenames and use controlled object-key generation. Never directly trust a client-provided storage path.
+- Configure R2 CORS to allow only approved application origins and required HTTP methods.
+- Do not allow unauthorized public access or bucket listing.
+- Use public R2 URLs only for intentionally public media.
+- Use short-lived signed URLs for private objects, generated only after server-side authorization.
+- Store object keys and relevant metadata in the database. Do not expose storage credentials or use hardcoded storage URLs throughout components.
+- Implement safe replacement and deletion workflows. Verify object ownership and database associations before deleting media.
+- Do not log upload authorization tokens, presigned URLs, secret credentials or sensitive document information.
+- Ensure upload failures, interrupted uploads and orphaned objects are handled safely.
+
+### 7. Future External APIs & Mobile App Hardening
+- **External APIs:** Validate the exact same Supabase JWT via JWKS rather than creating separate auth systems; enforce outbound SSRF protections (allowlisted domains/IPs) when calling external supplier APIs.
+- **Mobile App (React Native):** Enforce TLS certificate pinning for API requests, integrate device integrity checks (Apple App Attest / Google Play Integrity) on sensitive endpoints, and mask sensitive screens in the OS app switcher.
+
+### 8. Safe Logging & Audit Trails
+- **Log Safely:** Never log credentials, JWTs, API keys, payment card/gateway payloads, or unmasked PII (emails, phone numbers, passport/ID numbers) in console logs, error trackers (Sentry), or analytics.
+- Maintain an append-only `audit_logs` table (no `UPDATE` or `DELETE` permissions) recording `actor_id`, `action`, `resource_type`, `resource_id`, `ip_address`, and `timestamp` for all booking edits, refunds, role changes, and data exports.
 
 ## Database & Data Integrity
 
-- Keep database access strictly server-side and manage all schema changes through versioned migrations.
+- Keep database access strictly server-side.
 - Enforce relational integrity and query performance with appropriate foreign keys, constraints, and indexes.
 - Wrap related multi-step database writes (e.g., booking creation, inventory/hold updates, payment recording) in transactions.
 - Enforce idempotency and duplicate prevention on booking and payment operations.
 - Preserve immutable/auditable booking and payment history; avoid destructive overwrites of completed records.
 - Apply consistent server-side validation and structured error handling across all persistence operations.
+
+### Schema update workflow (`database-ngk.sql` + `database-ngk-patch.sql` + `supabase/migrations/`)
+
+Always maintain **all three** schema artifacts whenever a feature needs database changes (add, change, or remove):
+
+1. **`database-ngk.sql`** — FULL consolidated schema (complete source of truth for a new/empty database).
+2. **`database-ngk-patch.sql`** — SMALL incremental patch containing **only** the SQL for the latest feature change. Replace this file’s contents on every DB change so the operator can apply just the delta.
+3. **`supabase/migrations/<timestamp>_<nn>_<name>.sql`** — versioned copy of that same patch. **Always add** a new migration file for every DB change; never skip this folder.
+
+Workflow rules:
+- Whenever a feature adds/changes tables, columns, RLS, functions/RPCs, grants, seeds, or storage bucket DDL, update the matching section in `database-ngk.sql`, replace `database-ngk-patch.sql` with that feature’s incremental SQL, **and** add the same patch under `supabase/migrations/`.
+- Whenever a feature is **removed**, update `database-ngk.sql` with guarded drops for orphaned objects, replace `database-ngk-patch.sql` with those drop/cleanup statements, and add a matching migration file under `supabase/migrations/` so the live Supabase database can be cleaned up.
+- Prefer additive/idempotent create/alter statements for new work (`IF NOT EXISTS`, `ON CONFLICT`, `CREATE OR REPLACE`, guarded `DROP POLICY IF EXISTS` + recreate). Use deliberate, guarded drops only when removing a retired feature. Never put credentials or secrets in these files.
+- Also update `src/types/database.types.ts` (and related permission/type seeds in app code) so TypeScript stays aligned with the schema after both additions and removals.
+- **Operator apply path**: run `database-ngk-patch.sql` in the **Supabase SQL Editor** for an existing database. Use full `database-ngk.sql` only when bootstrapping a new empty database. `supabase/migrations/` is required versioned history, not the primary operator apply path.
+- **Mandatory task reporting**: if the task changed any DB objects, the final result **must** explicitly notify that a schema update is required and name the files (`database-ngk.sql`, `database-ngk-patch.sql`, and the new `supabase/migrations/...` file).
 
 ## API & Supplier Integration
 
@@ -96,5 +165,6 @@ As automated testing is introduced for full-stack development, cover:
 
 At the end of every task, concisely report:
 - Exact files created, modified, or deleted (and confirm if no application source files were touched when doing documentation/config work).
-- Commands executed (`npm run lint`, `npm run build`, etc.) and their results.
+- Commands executed (`npm run lint`, `npm run build`, etc.) and their results unless its manadatory to do to see the new change.
 - Any remaining risks, follow-ups, or unverified areas.
+- **If the task changed the database**: explicitly notify that a schema update is required. Name all three artifacts (`database-ngk.sql`, `database-ngk-patch.sql`, and the new `supabase/migrations/...` file) and tell the operator to run `database-ngk-patch.sql` in the Supabase SQL Editor.

@@ -27,6 +27,100 @@ When implementing approved backend modules:
 - Enforce authentication, authorization, and validation of prices, availability, bookings, and payment status on the server.
 - Isolate external supplier integrations behind dedicated adapter/service layers.
 - Use type-safe data contracts and structured server-side error handling and logging.
+- **Schema apply path**: When a feature needs database changes (add, change, or remove), update **all three**: `database-ngk.sql` (full consolidated schema), `database-ngk-patch.sql` (small incremental patch for that change only), and a new versioned file under `supabase/migrations/` (always required). For removed features, include SQL that drops orphaned tables and related objects in these files so they are deleted from Supabase. The operator runs `database-ngk-patch.sql` in the Supabase SQL Editor for existing databases (full `database-ngk.sql` only for new empty DBs). `supabase/migrations/*.sql` is required history, not the primary operator apply path. Always mention the required schema update in the task final report.
+
+---------------------------
+## Media Storage Architecture (Cloudflare R2)
+
+Use Cloudflare R2 as the centralized object storage for public website and CMS-managed media.
+Do not store public website media in the Next.js application repository, local filesystem, or Supabase Storage.
+Use R2 for:
+-Website branding: logos, icons, banners and brand assets.
+-Tours: cover images, galleries and destination-specific images.
+-Hotels: property images, room images and galleries.
+-Transfers: vehicle images and service-related media.
+-Packages: package cover images and galleries.
+-Destinations: destination banners, images and related media.
+-Other future travel categories and CMS-managed media.
+Keep customer-sensitive documents, passport/ID uploads, confidential invoices and other private files in private storage (Supabase Storage unless another provider is explicitly approved). Never place sensitive documents in publicly accessible R2 buckets.
+
+### R2 Folder Structure & Naming Convention
+
+-Maintain a consistent hierarchical object-key structure. Use lowercase folder names and kebab-case slugs.
+-Organize files by media type, category, destination and content item.
+-Use the following structure:
+
+branding/
+  logos/
+  icons/
+  banners/
+  fonts/
+
+cms/
+  tours/
+    <destination-slug>/
+      <tour-slug>/
+        cover.webp
+        gallery/
+        thumbnails/
+
+  hotels/
+    <destination-slug>/
+      <hotel-slug>/
+        cover.webp
+        rooms/
+        gallery/
+
+  transfers/
+    <destination-slug>/
+      <transfer-slug>/
+        vehicle.webp
+        gallery/
+
+  packages/
+    <destination-slug>/
+      <package-slug>/
+        cover.webp
+        gallery/
+
+  destinations/
+    <destination-slug>/
+      hero.webp
+      gallery/
+
+  categories/
+  pages/
+  banners/
+
+-Destination folders are required where applicable. For example, tours in UAE and Egypt must have separate destination folders.
+-Use stable database identifiers or permanent slugs for content ownership. Do not use editable display names as folder identifiers.
+-Use descriptive filenames such as cover.webp, hero.webp, vehicle.webp, or gallery-01.webp; avoid generic names such as image1.jpg, final2.jpg or random filenames.
+-Keep related images inside their respective content folders.
+-Do not mix media belonging to different services or destinations.
+-Do not create unnecessary nested folders or duplicate the same asset across multiple locations without a valid reason.
+
+### Media Management & Database Integration
+
+-R2 object keys are the canonical references for stored media. Store the bucket/object key in the database rather than hardcoding full public URLs throughout the application.
+-Generate public media URLs through one centralized media URL utility using the configured R2 custom domain.
+-Keep R2 bucket names, account configuration, public domains and upload configuration centralized.
+-Media records should support content association, media type, destination, sort order, alt text, file metadata and primary/cover image designation where appropriate.
+-Use database records to manage galleries and image ordering instead of relying on folder listing order.
+-Support replacing, reordering, deleting and reassigning media through CMS workflows.
+-When a content item is deleted, handle its associated R2 media through an explicit cleanup process; do not delete files merely because a database operation failed.
+-Never assume that an object key is a permanent public URL. Allow the configured media domain to change without rewriting all database records.
+
+### Media Delivery & Performance
+
+-Use a dedicated Cloudflare R2 custom domain for public media delivery.
+-Use optimized WebP or AVIF images where supported, while retaining original uploads when required.
+-Generate appropriately sized image variants for thumbnails, cards, galleries and hero sections.
+-Use next/image with accurate sizes attributes and configure the approved R2 media domain in Next.js image settings.
+-Avoid loading full-resolution gallery images for thumbnails or small cards.
+-Apply appropriate caching headers for public media.
+-Do not expose R2 account credentials, access keys or secret tokens in client-side code.
+-Do not use R2 bucket listing as the application's media catalogue; use database records and CMS-managed media metadata.
+------------------------
 
 ## Shared vs. Category-Specific Business Logic
 
@@ -60,12 +154,46 @@ When implementing approved backend modules:
 
 ## CSS Architecture (Shared vs. Category-Specific)
 
-- Follow the two-tier structure in `src/styles/ARCHITECTURE.md`:
-  - `src/styles/common/` — Design tokens (`tokens/variables.css`), typography, layout chrome, UI primitives, and generic funnel stylesheets (`category-hub.css`, `category-search.css`, `funnel-filters.css`, `masonry-gallery.css`, `category-detail.css`, `price-card.css`, `booking-summary.css`, `booking.css`, `invoice.css`).
-  - `src/styles/categories/<category>/` — Only genuine visual differences unique to that category.
-  - `src/styles/pages/` — Page-specific CSS (`home/`, `cart/`).
-- Keep `src/app/globals.css` minimal; import funnel-stage and category CSS per route in `page.tsx` or `layout.tsx`.
-- New categories must inherit shared funnel styling via generic classes (`.hub-page`, `.search-page`, `.detail-page`, `.price-card`, `.booking-page`, `.invoice-page`).
+CSS Architecture (Shared vs. Category-Specific)
+Follow the two-tier structure defined in src/styles/ARCHITECTURE.md:
+src/styles/common/ — Design tokens (tokens/variables.css), typography, layout chrome, UI primitives, and generic funnel stylesheets (category-hub.css, category-search.css, funnel-filters.css, masonry-gallery.css, category-detail.css, price-card.css, booking-summary.css, booking.css, invoice.css).
+src/styles/categories/<category>/ — Only genuine visual differences unique to that category.
+src/styles/pages/ — Page-specific CSS (home/, cart/).
+Keep src/app/globals.css minimal; import funnel-stage and category CSS per route in page.tsx or layout.tsx.
+New categories must inherit shared funnel styling via generic classes (.hub-page, .search-page, .detail-page, .price-card, .booking-page, .invoice-page).
+
+###Internationalization (Multi-Language / i18n)
+The website must support multiple languages. Do not assume English is the only language.
+Use a centralized internationalization architecture rather than hardcoding text in components.
+All user-facing text, navigation labels, buttons, form labels, validation messages, booking statuses, notifications and error messages must be translation-ready.
+Avoid hardcoded language-specific strings in shared components, category pages and booking flows.
+Support locale-aware routing and language switching consistently across the website.
+Support both LTR and RTL layouts. Arabic must render correctly, including text alignment, navigation, forms, icons and layout direction.
+Use logical CSS properties (margin-inline, padding-inline, inset-inline, text-align: start/end) instead of unnecessary physical-direction properties (left, right) wherever possible.
+Use locale-aware date, time and number formatting.
+Preserve the selected language when navigating between pages and through the booking and checkout processes.
+Do not duplicate page components or stylesheets for individual languages unless a genuine layout difference requires it.
+
+###Multi-Currency Support
+The website must support multiple currencies. Never assume AED is the only currency.
+Keep currency configuration and formatting centralized.
+Do not hardcode currency symbols, currency codes, decimal precision or currency formatting inside reusable components.
+Use ISO 4217 currency codes (e.g. AED, USD, EUR, GBP, SAR).
+All displayed prices must use centralized currency-aware formatting.
+Support currency selection and preserve the selected currency throughout navigation, search results, tour details, cart, checkout and booking summaries.
+Clearly distinguish between the base/inventory currency, converted display currency and actual booking/payment currency.
+Currency conversion must use a centralized exchange-rate mechanism. Do not perform independent or inconsistent conversions inside individual components.
+Use appropriate decimal precision and locale-aware formatting for each currency.
+Do not treat a converted display price as the actual supplier or transaction price.
+Preserve the original pricing and currency information for booking records, invoices and financial reporting.
+Ensure price cards, booking summaries, cart totals and invoices all use consistent currency-formatting rules.
+
+###General Architectural Rules
+Shared components and generic funnel styles must work across all supported categories, languages and currencies.
+Avoid category-, language- or currency-specific assumptions in reusable components.
+Keep business logic, internationalization, currency conversion and presentation concerns separated.
+Any new feature or component must respect the existing CSS architecture and the multi-language/multi-currency requirements.
+Before introducing architectural changes, inspect the existing project structure and reuse established patterns rather than creating duplicate implementations.
 
 ## Folder & Naming Conventions
 

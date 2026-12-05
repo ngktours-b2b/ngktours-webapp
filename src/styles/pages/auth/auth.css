@@ -1,0 +1,315 @@
+/* Storefront login / register — mobile popup + desktop page */
+
+.auth-page {
+  position: relative;
+}
+
+.auth-page-inner {
+  width: 100%;
+  max-width: 28rem;
+  margin-inline: auto;
+}
+
+.auth-page-intro {
+  margin-bottom: 2rem;
+  text-align: center;
+}
+
+.auth-page-kicker {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.auth-page-title {
+  margin: 0.75rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.auth-page-subtitle {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.auth-page-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: #fff;
+  padding: 1.5rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+}
+
+.auth-page-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.auth-page-close {
+  display: none;
+}
+
+.auth-modal-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.auth-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: rgb(15 23 42 / 0.55);
+  backdrop-filter: blur(2px);
+  cursor: pointer;
+}
+
+.auth-modal-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 100%;
+  max-height: min(94dvh, 100%);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: #fff;
+  box-shadow: 0 -8px 30px rgb(15 23 42 / 0.18);
+}
+
+.auth-modal-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 1rem 1rem 0.85rem;
+}
+
+.auth-modal-header-text {
+  min-width: 0;
+  padding-top: 0.15rem;
+}
+
+.auth-modal-kicker {
+  display: inline-flex;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.auth-modal-title {
+  margin: 0.45rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.auth-modal-subtitle {
+  margin: 0.35rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.auth-modal-close {
+  display: inline-flex;
+  height: 2.5rem;
+  width: 2.5rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.auth-modal-close:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.auth-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+.auth-modal-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+@media (min-width: 640px) {
+  .auth-page-intro {
+    text-align: left;
+  }
+
+  .auth-page-title {
+    font-size: 1.875rem;
+  }
+
+  .auth-page-card {
+    padding: 2rem;
+  }
+
+  /* Keep the in-app auth modal as a bottom sheet on phones;
+     center it as a card from tablet width and up. */
+  .auth-modal-shell {
+    align-items: center;
+    padding: 1.5rem;
+  }
+
+  .auth-modal-panel {
+    max-width: 28rem;
+    max-height: min(90dvh, 44rem);
+    border-radius: 1.25rem;
+    box-shadow: 0 20px 50px rgb(15 23 42 / 0.25);
+  }
+
+  .auth-modal-header,
+  .auth-modal-body {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+
+  .auth-modal-body {
+    padding-bottom: 1.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .auth-page.is-route .auth-page-close {
+    display: none;
+  }
+
+  .auth-page.is-route .auth-page-scroll {
+    overflow: visible;
+    padding: 0;
+  }
+}
+
+/* Mobile-only presentation of the /login route as a popup */
+@media (max-width: 767px) {
+  .auth-page.is-route {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .auth-page.is-route::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(15 23 42 / 0.55);
+    backdrop-filter: blur(2px);
+  }
+
+  .auth-page.is-route .auth-page-inner {
+    position: relative;
+    z-index: 1;
+    max-width: none;
+    max-height: min(94dvh, 100%);
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 1.25rem 1.25rem 0 0;
+    background: #fff;
+    box-shadow: 0 -8px 30px rgb(15 23 42 / 0.18);
+  }
+
+  .auth-page.is-route .auth-page-intro {
+    position: relative;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 1rem 3.5rem 0.85rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .auth-page.is-route .auth-page-title {
+    font-size: 1.25rem;
+  }
+
+  .auth-page.is-route .auth-page-subtitle {
+    font-size: 0.8125rem;
+  }
+
+  .auth-page.is-route .auth-page-close {
+    position: absolute;
+    top: 0.85rem;
+    right: 0.85rem;
+    z-index: 2;
+    display: inline-flex;
+    height: 2.5rem;
+    width: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #fff;
+    color: #475569;
+  }
+
+  .auth-page.is-route .auth-page-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .auth-page.is-route .auth-page-card {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .auth-page.is-route .auth-page-footnote {
+    margin-top: 1.25rem;
+  }
+}

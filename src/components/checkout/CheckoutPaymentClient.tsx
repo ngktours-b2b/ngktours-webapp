@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useCart } from "@/components/cart/CartProvider";
 import { CheckoutHero } from "@/components/checkout/CheckoutHero";
 import { CheckoutOrderSummary } from "@/components/checkout/CheckoutOrderSummary";
@@ -10,7 +10,7 @@ import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { CheckoutFunnelSkeleton } from "@/components/ui/PageSkeletons";
 import { useIsClient } from "@/lib/use-is-client";
 import { completeCheckoutPayment, formatCartMoney, loadCheckoutSession } from "@/services/cart/checkout";
-import type { CartCheckoutSession, CheckoutPaymentMethod } from "@/types/cart";
+import type { CheckoutPaymentMethod } from "@/types/cart";
 
 const PAYMENT_OPTIONS: { id: CheckoutPaymentMethod; label: string; desc: string; icon: string }[] = [
   { id: "card", label: "Credit / Debit Card", desc: "Visa, Mastercard, Amex — instant confirmation", icon: "credit_card" },
@@ -24,24 +24,24 @@ export function CheckoutPaymentClient() {
   const { clearCart } = useCart();
   const isClient = useIsClient();
 
-  const [session, setSession] = useState<CartCheckoutSession | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const session = useMemo(
+    () => (isClient ? loadCheckoutSession() : null),
+    [isClient],
+  );
+
+  const defaultCardName = session?.leadGuest
+    ? `${session.leadGuest.firstName} ${session.leadGuest.lastName}`.trim()
+    : "";
+
   const [method, setMethod] = useState<CheckoutPaymentMethod>("card");
-  const [cardName, setCardName] = useState("");
+  const [cardNameInput, setCardNameInput] = useState<string | null>(null);
   const [cardNumber, setCardNumber] = useState("");
   const [cardExpiry, setCardExpiry] = useState("");
   const [cardCvc, setCardCvc] = useState("");
   const [agreed, setAgreed] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  if (isClient && !loaded) {
-    const s = loadCheckoutSession();
-    setSession(s);
-    if (s?.leadGuest) {
-      setCardName(`${s.leadGuest.firstName} ${s.leadGuest.lastName}`.trim());
-    }
-    setLoaded(true);
-  }
+  const cardName = cardNameInput ?? defaultCardName;
 
   const handlePay = (e: FormEvent) => {
     e.preventDefault();
@@ -63,7 +63,7 @@ export function CheckoutPaymentClient() {
     router.push(`/invoice/${record.bookingCode}`);
   };
 
-  if (!loaded) {
+  if (!isClient) {
     return <CheckoutFunnelSkeleton step="payment" />;
   }
 
@@ -78,7 +78,7 @@ export function CheckoutPaymentClient() {
               </div>
               <h4>Traveller information required</h4>
               <p>Please complete traveller details before proceeding to payment.</p>
-              <Link href="/checkout/travellers" className="btn" style={{ marginTop: "0.5rem" }}>
+              <Link href="/checkout/travellers" className="btn ck-cta-mt">
                 Go to Traveller Information
               </Link>
             </div>
@@ -112,7 +112,7 @@ export function CheckoutPaymentClient() {
                   Edit
                 </Link>
               </div>
-              <p style={{ margin: 0, fontSize: "0.875rem", color: "#374151" }}>
+              <p className="ck-recap-text">
                 <strong>
                   {session.leadGuest.title} {session.leadGuest.firstName} {session.leadGuest.lastName}
                 </strong>{" "}
@@ -147,13 +147,13 @@ export function CheckoutPaymentClient() {
               </div>
 
               {method === "card" ? (
-                <div className="ck-field-grid" style={{ marginBottom: "1rem" }}>
+                <div className="ck-field-grid ck-card-grid">
                   <div className="ck-field is-full">
                     <label htmlFor="card-name">Cardholder Name</label>
                     <input
                       id="card-name"
                       value={cardName}
-                      onChange={(e) => setCardName(e.target.value)}
+                      onChange={(e) => setCardNameInput(e.target.value)}
                       placeholder="Name on card"
                     />
                   </div>
@@ -187,23 +187,23 @@ export function CheckoutPaymentClient() {
                 </div>
               ) : null}
 
-              <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", fontSize: "0.84rem", color: "#374151" }}>
+              <label className="ck-terms-label">
                 <input
                   type="checkbox"
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
-                  style={{ marginTop: 3 }}
+                  className="ck-terms-checkbox"
                 />
                 <span>I agree to the booking terms, cancellation policy, and privacy policy.</span>
               </label>
 
               {error ? (
-                <p className="ck-field-err" style={{ marginTop: "0.65rem" }}>
+                <p className="ck-field-err ck-field-err-spaced">
                   {error}
                 </p>
               ) : null}
 
-              <button type="submit" className="tb-submit" style={{ marginTop: "1rem" }}>
+              <button type="submit" className="tb-submit ck-pay-submit">
                 <MaterialIcon name="lock" className="!text-[18px]" />
                 Confirm &amp; Pay {formatCartMoney(session.totals.currency, session.totals.total)}
               </button>

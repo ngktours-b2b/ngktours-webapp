@@ -318,6 +318,10 @@
 .tour-gallery-lightbox-backdrop {
   position: absolute;
   inset: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
 }
 
 .tour-gallery-lightbox-chrome {

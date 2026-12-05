@@ -232,7 +232,12 @@ export function TourMasonryGallery({ images, title, videoUrl }: Props) {
       {portalReady && open
         ? createPortal(
             <div className="tour-gallery-lightbox" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-              <div className="tour-gallery-lightbox-backdrop" onClick={close} aria-hidden />
+              <button
+                type="button"
+                className="tour-gallery-lightbox-backdrop"
+                onClick={close}
+                aria-label="Close gallery"
+              />
               <div className="tour-gallery-lightbox-chrome">
                 <p id={titleId} className="tour-gallery-lightbox-title">
                   {title}
@@ -296,7 +301,12 @@ export function TourMasonryGallery({ images, title, videoUrl }: Props) {
               aria-modal="true"
               aria-labelledby={videoTitleId}
             >
-              <div className="tour-gallery-lightbox-backdrop" onClick={closeVideo} aria-hidden />
+              <button
+                type="button"
+                className="tour-gallery-lightbox-backdrop"
+                onClick={closeVideo}
+                aria-label="Close video"
+              />
               <div className="tour-gallery-lightbox-chrome">
                 <p id={videoTitleId} className="tour-gallery-lightbox-title">
                   {title}

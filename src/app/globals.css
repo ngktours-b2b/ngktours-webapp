@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @source not "../../html-template";
 @source not "../../scripts";
+@source not "../../refrence-template";
 
 /* ===== Common Foundations ===== */
 @import "../styles/common/tokens/variables.css";

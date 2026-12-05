@@ -2,13 +2,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo } from "react";
 import { CheckoutHero } from "@/components/checkout/CheckoutHero";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { InvoiceSkeleton } from "@/components/ui/PageSkeletons";
 import { useIsClient } from "@/lib/use-is-client";
 import { formatCartMoney, getCartItemLineTotal, loadUnifiedBooking } from "@/services/cart/checkout";
-import type { UnifiedBookingRecord } from "@/types/cart";
 
 const METHOD_LABELS: Record<string, string> = {
   card: "Credit / Debit Card",
@@ -19,16 +18,12 @@ const METHOD_LABELS: Record<string, string> = {
 
 export function UnifiedInvoiceView({ code }: { code: string }) {
   const isClient = useIsClient();
-  const [record, setRecord] = useState<UnifiedBookingRecord | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [loadedCode, setLoadedCode] = useState<string | null>(null);
-  if (isClient && loadedCode !== code) {
-    setLoadedCode(code);
-    setRecord(loadUnifiedBooking(code));
-    setLoaded(true);
-  }
+  const record = useMemo(
+    () => (isClient ? loadUnifiedBooking(code) : null),
+    [isClient, code],
+  );
 
-  if (!loaded) {
+  if (!isClient) {
     return <InvoiceSkeleton />;
   }
 
@@ -43,7 +38,7 @@ export function UnifiedInvoiceView({ code }: { code: string }) {
               </div>
               <h4>Invoice not found</h4>
               <p>We could not find booking reference {code} in this browser session.</p>
-              <Link href="/tours" className="btn" style={{ marginTop: "0.5rem" }}>
+              <Link href="/tours" className="btn ck-cta-mt">
                 Browse Tours
               </Link>
             </div>
@@ -63,43 +58,24 @@ export function UnifiedInvoiceView({ code }: { code: string }) {
         backLabel="Back to Home"
       />
 
-      <div className="container cart-body-wrap" style={{ maxWidth: 960 }}>
+      <div className="container cart-body-wrap ck-invoice-wrap">
         {/* Confirmation Banner */}
-        <section
-          className="cart-card"
-          style={{
-            background: "linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%)",
-            borderColor: "#a7f3d0",
-          }}
-        >
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "1rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 999,
-                  background: "#10b981",
-                  color: "#fff",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
+        <section className="cart-card ck-confirm-banner">
+          <div className="ck-confirm-row">
+            <div className="ck-confirm-main">
+              <div className="ck-confirm-icon">
                 <MaterialIcon name="check_circle" className="!text-[28px]" />
               </div>
               <div>
-                <h1 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 800, color: "#065f46" }}>
-                  Booking Confirmed
-                </h1>
-                <p style={{ margin: "0.2rem 0 0", fontSize: "0.875rem", color: "#374151" }}>
+                <h1 className="ck-confirm-title">Booking Confirmed</h1>
+                <p className="ck-confirm-sub">
                   Reference: <strong>{record.bookingCode}</strong> · Payment:{" "}
-                  <strong style={{ textTransform: "uppercase" }}>{record.paymentStatus}</strong>
+                  <strong className="ck-status-upper">{record.paymentStatus}</strong>
                 </p>
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: "0.5rem" }}>
+            <div className="ck-confirm-actions">
               <button type="button" className="btn btn-outline" onClick={() => window.print()}>
                 <MaterialIcon name="print" className="!text-[18px]" />
                 Print Invoice
@@ -115,8 +91,8 @@ export function UnifiedInvoiceView({ code }: { code: string }) {
         <section className="cart-card">
           <div className="ck-field-grid">
             <div>
-              <h2 style={{ margin: "0 0 0.5rem", fontSize: "0.95rem", fontWeight: 700 }}>Lead Guest</h2>
-              <p style={{ margin: 0, fontSize: "0.875rem", color: "#374151", lineHeight: 1.6 }}>
+              <h2 className="ck-info-heading">Lead Guest</h2>
+              <p className="ck-info-body">
                 <strong>
                   {record.leadGuest.title} {record.leadGuest.firstName} {record.leadGuest.lastName}
                 </strong>
@@ -129,11 +105,11 @@ export function UnifiedInvoiceView({ code }: { code: string }) {
               </p>
             </div>
             <div>
-              <h2 style={{ margin: "0 0 0.5rem", fontSize: "0.95rem", fontWeight: 700 }}>Payment Summary</h2>
-              <p style={{ margin: 0, fontSize: "0.875rem", color: "#374151", lineHeight: 1.6 }}>
+              <h2 className="ck-info-heading">Payment Summary</h2>
+              <p className="ck-info-body">
                 Method: <strong>{METHOD_LABELS[record.paymentMethod] ?? record.paymentMethod}</strong>
                 <br />
-                Status: <strong style={{ textTransform: "capitalize" }}>{record.paymentStatus}</strong>
+                Status: <strong className="ck-status-cap">{record.paymentStatus}</strong>
                 <br />
                 Booked on: {new Date(record.createdAt).toLocaleString()}
               </p>
@@ -185,7 +161,7 @@ export function UnifiedInvoiceView({ code }: { code: string }) {
             ))}
           </div>
 
-          <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #e5e7eb", maxWidth: 360, marginLeft: "auto" }}>
+          <div className="ck-invoice-totals">
             <div className="tb-line">
               <span>Subtotal</span>
               <span>{formatCartMoney(record.totals.currency, record.totals.subtotal)}</span>

@@ -6,21 +6,32 @@
 
 NGK Tours (`ngktours.com`) is a multi-category travel discovery and booking web application. It provides category hubs, search & filtering, product detail pages, single-item booking flows, a unified multi-item shopping cart and checkout flow, and printable booking invoices.
 
-## 2. Current Development Status (Frontend-Only)
+## 2. Current Development Status (Incremental Full-Stack Transition — Phase 2)
 
-- **Strictly frontend-only.** There is currently **no backend server, no database, no authentication system, and no live external APIs**.
-- All catalog data lives in `src/data/mock/`.
-- All cart, booking session, and confirmed booking persistence is simulated client-side via `window.localStorage` in `src/services/*/storage.ts`.
-- Do not assume or invent backend endpoints, database schemas, auth guards, or live provider integrations.
+- **Public storefront & commerce flows remain frontend-only**: All public catalogs (`src/data/mock/`) and cart, booking session, and confirmed booking persistence (`window.localStorage` in `src/services/*/storage.ts`) remain unchanged until their dedicated migration phases.
+- **Supabase Auth, RBAC & Security Foundation (Implemented — Phases 1 & 2)**:
+  - Database schema lives in the consolidated apply file `database-ngk.sql` (foundational tables `profiles`, `roles`, `permissions`, `role_permissions`, `user_roles`, `audit_logs`, plus CMS `cms_branding_settings`, `cms_destinations`, `cms_media_assets`, `cms_media_storage_settings`, helpers, RLS, RPCs, seeds). The latest incremental delta also lives in `database-ngk-patch.sql`.
+  - Typed Supabase clients live in `src/lib/supabase/{client,server,admin,proxy}.ts` parameterized with `Database` (`src/types/database.types.ts`) and RBAC types (`src/types/rbac.ts`), with session refresh in `src/proxy.ts`.
+  - Minimal Phase 2 staff bootstrap auth routes live at `/auth/callback`, `/admin/login`, and `/admin/reset-password` (using Server Actions and `createSupabaseServerClient()`).
+  - Controlled local CLI scripts (`scripts/bootstrap-super-admin.ts` and `scripts/recover-super-admin.ts`) handle first Super Admin onboarding and break-glass recovery.
+- **CMS Branding (Implemented — Phase 3 start)**: `/cmsadmin/dashboard/content/branding` manages brand identity, header/footer/CMS logos, favicon/mark paths, support contacts, and social links. Persisted in `cms_branding_settings` with public-read RLS, `cms.branding.manage` permission, `admin_update_cms_branding` RPC, and public Storage bucket `cms-branding` (legacy logo uploads). Branding forms can also select assets from the R2 Media Gallery via `MediaPicker`. Storefront header/footer and CMS chrome resolve branding via `loadBrandingSettings()` with fallback to `src/lib/brand.ts` defaults.
+- **CMS Media & Cloudflare R2 (Implemented — Phase 3)**: Public/CMS media uses Cloudflare R2 (`src/lib/media/*`) with server-only credentials, presigned browser uploads, and metadata in `cms_media_assets` / `cms_destinations` / `cms_media_storage_settings`. CMS routes: `/cmsadmin/dashboard/settings/media-storage`, `/cmsadmin/dashboard/settings/media-gallery`. Permission: `cms.media.manage`. Reusable picker: `src/components/cms/MediaPicker.tsx`. Private customer documents remain out of R2 (Supabase Storage when needed).
+- **Deferred (Phase 3+)**: Remaining CMS content modules (pages, navigation, SEO, blog), full TMS/ERP/B2B schemas, payment gateway, and supplier APIs are not implemented yet. Do not invent unimplemented backend endpoints or business tables.
 
-### Approved Infrastructure Decisions (Decided, Not Yet Implemented)
+### Approved Infrastructure Decisions
 
-- **Database & backend services**: Supabase (managed Postgres; Auth and Storage to be confirmed).
+- **Database & backend services**: Supabase (managed Postgres + Auth).
+- **Database schema apply path (three files)**: Always update **all three** on DB changes:
+  1. `database-ngk.sql` — full consolidated schema (source of truth for new/empty databases).
+  2. `database-ngk-patch.sql` — small incremental patch for the **latest** feature add/change/remove only (replace contents each time).
+  3. `supabase/migrations/<timestamp>_<nn>_<name>.sql` — versioned copy of that same patch (always add; never skip).
+  For removals, include SQL that drops orphaned tables and related objects in these files. The operator applies `database-ngk-patch.sql` in the **Supabase SQL Editor** on existing databases. Use full `database-ngk.sql` only when bootstrapping a new empty database. `supabase/migrations/*.sql` is required history, not the primary operator apply path. Every task that changes the DB must notify in its final report that a schema update is required.
 - **Hosting & CI/CD**: Vercel, with preview deployments per branch.
 - **Source control**: Git, with the remote hosted on GitHub.
 - **CMS**: Custom admin inside this Next.js app (`/admin`, role-protected), backed by Supabase, for catalog content.
-- **Environment variables**: documented in `.env.example`. Real values live in `.env.local` (local) and the Vercel dashboard (preview and production). `SUPABASE_SERVICE_ROLE_KEY` is server-only and must never use a `NEXT_PUBLIC_` prefix.
-- Until the cutover is approved, cart, checkout, and booking flows continue to use `localStorage`/`sessionStorage` as described above.
+- **Environment variables**: documented in `.env.example`. Real values live in `.env.local` (local) and the Vercel dashboard (preview and production). `SUPABASE_SERVICE_ROLE_KEY` and all `R2_*` credentials are server-only and must never use a `NEXT_PUBLIC_` prefix.
+- **Public media storage**: Cloudflare R2 (`ngk-media` bucket by default, public domain via `R2_PUBLIC_URL`). Object keys are canonical; public URLs are derived by `src/lib/media/media-url.ts`.
+- Until the storefront cutover is approved, public cart, checkout, and booking flows continue to use `localStorage`/`sessionStorage` as described above.
 
 ## 3. Technology Stack & Dependencies
 
@@ -30,6 +41,10 @@ Package name: `ngk-web` (`0.1.0`, private).
 - `next`: `16.5.0` (App Router, Turbopack, `cacheComponents: true`, `partialPrefetching: true`)
 - `react`: `19.3.0`
 - `react-dom`: `19.3.0`
+- `@supabase/supabase-js`: `^2.120.0`
+- `@supabase/ssr`: `^0.12.7`
+- `@aws-sdk/client-s3`: S3-compatible Cloudflare R2 client (server-only)
+- `@aws-sdk/s3-request-presigner`: short-lived R2 upload URL generation (server-only)
 
 ### Dev Dependencies (`package.json`)
 - `typescript`: `^5` (`strict: true`, path alias `@/*` -> `./src/*`)
@@ -40,6 +55,7 @@ Package name: `ngk-web` (`0.1.0`, private).
 - `@types/node`: `^20`
 - `@types/react`: `^19`
 - `@types/react-dom`: `^19`
+- `tsx`: exact pinned version (used for local CLI scripts via `node --env-file=.env.local --import tsx`)
 
 ### Fonts & Icons
 - **Fonts**: `Inter` (`--font-inter`) and `IBM Plex Sans Arabic` (`--font-ibm-plex-arabic`) via `next/font/google` in `src/app/layout.tsx`.
@@ -49,10 +65,12 @@ Package name: `ngk-web` (`0.1.0`, private).
 ## 4. Available Scripts & Commands
 
 ```bash
-npm run dev      # Start Next.js development server (Turbopack)
-npm run build    # Create production build (verifies types, bundling, cacheComponents)
-npm run start    # Start production server from .next build
-npm run lint     # Run ESLint (eslint.config.mjs)
+npm run dev                  # Start Next.js development server (Turbopack)
+npm run build                # Create production build (verifies types, bundling, cacheComponents)
+npm run start                # Start production server from .next build
+npm run lint                 # Run ESLint (eslint.config.mjs)
+npm run bootstrap:super-admin # Local CLI: bootstrap first Super Admin (requires env vars)
+npm run recover:super-admin   # Local CLI: break-glass Super Admin recovery (--confirm-recovery)
 ```
 
 ## 5. Directory Structure
@@ -99,6 +117,9 @@ npm run lint     # Run ESLint (eslint.config.mjs)
 - **Transfers**: `/transfers`, `/transfers/search`, `/transfers/[slug]`, `/transfers/booking/[sessionId]`
 - **Unified Cart & Checkout**: `/cart`, `/checkout/travellers`, `/checkout/payment`
 - **Invoices**: `/invoice/[code]` (unified cart checkout), `/invoice/tours/[code]`, `/invoice/NGK-hotels/[code]`, `/invoice/transfers/[code]`
+- **Staff Bootstrap Auth (Phase 2)**: `/auth/callback`, `/admin/login`, `/admin/reset-password`
+- **CMS Administration**: `/cmsadmin` (staff login), `/cmsadmin/dashboard` (protected CMS shell), `/cmsadmin/dashboard/users`, `/cmsadmin/dashboard/rbac`, `/cmsadmin/dashboard/content/branding`, `/cmsadmin/dashboard/settings/media-storage`, `/cmsadmin/dashboard/settings/media-gallery`
+- **Storefront TMS Login (Phase 3)**: `/login` (TMS staff & B2B agent sign-in), `/myaccount` (signed-in profile), `/dashboard` (NGK staff dashboard placeholder), `/agent-dashboard` (B2B agent dashboard placeholder)
 
 ### Home-Only / Not Yet Routed Categories
 Featured sections, home search panels, CSS card styles, and/or navigation links exist for **Stays, Cars, Flights, Umrah, eSIM, Cruises, Bus, Ferries, Rail, Visa, Blog, and Support/Legal pages**, but dedicated App Router pages under `src/app/` do **not** exist for them yet.
@@ -120,7 +141,8 @@ Full reference: `src/styles/ARCHITECTURE.md`.
 - **Hotels Route Casing**: The hotels funnel uses `/NGK-hotels` (defined in `HOTELS_BASE` in `src/lib/hotels/paths.ts`). Always use path helpers from `src/lib/*/paths.ts` instead of hardcoding route strings.
 - **Dual Booking Flows**: Direct per-category booking sessions (`src/lib/{tours,hotels,transfers}/booking-store.tsx`) coexist alongside the unified multi-item cart & checkout (`CartProvider` + `src/services/cart/`).
 - **Hydration-Safe Client Gating**: Browser-only storage reads are gated with `useIsClient()` (`src/lib/use-is-client.ts`, backed by `useSyncExternalStore`) to prevent SSR/hydration mismatches.
-- **Canonical Branding**: Brand name, domain, tagline, and SVG logo paths are centralized in `src/lib/brand.ts`.
+- **Canonical Branding**: Defaults live in `src/lib/brand.ts` (`DEFAULT_BRANDING`). Runtime storefront/CMS branding is loaded from `cms_branding_settings` via `src/lib/cms/branding.ts`, falling back to those defaults when the branding section of `database-ngk.sql` has not yet been applied in Supabase.
+- **Database schema updates**: For any feature that needs new/changed/removed DB objects, update **all three**: `database-ngk.sql` (full), `database-ngk-patch.sql` (latest delta only), and a new file under `supabase/migrations/` (versioned patch copy). Keep create/alter SQL idempotent, sync `src/types/database.types.ts`, and **always notify in the task result** that the operator must apply `database-ngk-patch.sql` in the Supabase SQL Editor. If a feature is removed, put guarded drops in those schema files and remove matching TypeScript types/permissions.
 
 ## 9. Development Roadmap & Full-Stack Transition
 

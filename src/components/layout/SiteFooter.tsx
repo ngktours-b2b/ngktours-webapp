@@ -1,44 +1,67 @@
 import Image from "next/image";
 import Link from "next/link";
 import { footerMenus } from "@/data/mock/nav";
-import { BRAND_LOGO_INVERTED, BRAND_NAME } from "@/lib/brand";
+import { DEFAULT_BRANDING } from "@/lib/brand";
+import type { BrandingSettings } from "@/types/branding";
 
-export function SiteFooter() {
+type SiteFooterProps = {
+  branding?: BrandingSettings;
+};
+
+type SocialLink = {
+  key: string;
+  label: string;
+  href: string;
+};
+
+function buildSocialLinks(branding: BrandingSettings): SocialLink[] {
+  return [
+    { key: "facebook", label: "Facebook", href: branding.socialFacebookUrl },
+    { key: "twitter", label: "X / Twitter", href: branding.socialTwitterUrl },
+    { key: "instagram", label: "Instagram", href: branding.socialInstagramUrl },
+    { key: "youtube", label: "YouTube", href: branding.socialYoutubeUrl },
+    { key: "linkedin", label: "LinkedIn", href: branding.socialLinkedinUrl },
+  ].filter((item) => item.href.trim().length > 0);
+}
+
+export function SiteFooter({ branding = DEFAULT_BRANDING }: SiteFooterProps) {
+  const socialLinks = buildSocialLinks(branding);
+  const phoneHref = branding.supportPhone.replace(/[^\d+]/g, "");
+
   return (
     <footer className="ft">
       <div className="container">
         <div className="ft-top">
           <div className="ft-brand">
-            <Link href="/" aria-label={BRAND_NAME}>
+            <Link href="/" aria-label={branding.brandName}>
               <Image
-                src={BRAND_LOGO_INVERTED}
-                alt={BRAND_NAME}
+                src={branding.logoFooterPath}
+                alt={branding.brandName}
                 width={160}
                 height={40}
                 unoptimized
               />
             </Link>
-            <p className="ft-tagline">
-              Your trusted travel partner for unforgettable journeys. Discover the world with our
-              comprehensive booking services.
-            </p>
+            <p className="ft-tagline">{branding.brandTagline}</p>
             <ul className="ft-contact">
-              <li>
-                <span>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                    <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z" />
-                    <circle cx="12" cy="10" r="2.5" />
-                  </svg>
-                </span>
-                <span>71 St, Suite 900 San Francisco, United States</span>
-              </li>
+              {branding.supportAddress ? (
+                <li>
+                  <span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                      <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z" />
+                      <circle cx="12" cy="10" r="2.5" />
+                    </svg>
+                  </span>
+                  <span>{branding.supportAddress}</span>
+                </li>
+              ) : null}
               <li>
                 <span>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                     <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />
                   </svg>
                 </span>
-                <a href="tel:+123456789">+123456789</a>
+                <a href={`tel:${phoneHref}`}>{branding.supportPhone}</a>
               </li>
               <li>
                 <span>
@@ -47,7 +70,7 @@ export function SiteFooter() {
                     <path d="m3 7 9 6 9-6" />
                   </svg>
                 </span>
-                <a href="mailto:email@agency.com">email@agency.com</a>
+                <a href={`mailto:${branding.supportEmail}`}>{branding.supportEmail}</a>
               </li>
             </ul>
           </div>
@@ -76,16 +99,26 @@ export function SiteFooter() {
                 <button type="submit">Subscribe</button>
               </form>
             </div>
-            <h3 className="ft-h">Follow us</h3>
-            <div className="ft-social">
-              {["facebook", "twitter", "instagram", "youtube"].map((name) => (
-                <a key={name} href={`#${name}`} aria-label={name}>
-                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                    <circle cx="12" cy="12" r="8" opacity="0.35" />
-                  </svg>
-                </a>
-              ))}
-            </div>
+            {socialLinks.length > 0 ? (
+              <>
+                <h3 className="ft-h">Follow us</h3>
+                <div className="ft-social">
+                  {socialLinks.map((item) => (
+                    <a
+                      key={item.key}
+                      href={item.href}
+                      aria-label={item.label}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                        <circle cx="12" cy="12" r="8" opacity="0.35" />
+                      </svg>
+                    </a>
+                  ))}
+                </div>
+              </>
+            ) : null}
             <div className="ft-apps">
               <a href="#app-store" className="ft-app">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -153,7 +186,7 @@ export function SiteFooter() {
       <div className="ft-bottom">
         <div className="container">
           <p className="ft-copy">
-            © 2026 <b>{BRAND_NAME}</b>. All rights reserved.
+            © 2026 <b>{branding.brandName}</b>. {branding.copyrightText}
           </p>
           <ul className="ft-legal">
             <li>

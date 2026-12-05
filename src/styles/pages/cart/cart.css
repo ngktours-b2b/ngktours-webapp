@@ -819,3 +819,118 @@
   font-size: 0.75rem;
   color: #6b7280;
 }
+
+.ck-cta-mt {
+  margin-top: 0.5rem;
+}
+
+.ck-recap-text {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #374151;
+}
+
+.ck-card-grid {
+  margin-bottom: 1rem;
+}
+
+.ck-terms-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  color: #374151;
+}
+
+.ck-terms-checkbox {
+  margin-top: 3px;
+}
+
+.ck-field-err-spaced {
+  margin-top: 0.65rem;
+}
+
+.ck-pay-submit {
+  margin-top: 1rem;
+}
+
+.ck-invoice-wrap {
+  max-width: 960px;
+}
+
+.ck-confirm-banner {
+  background: linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%);
+  border-color: #a7f3d0;
+}
+
+.ck-confirm-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.ck-confirm-main {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.ck-confirm-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ck-confirm-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #065f46;
+}
+
+.ck-confirm-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.875rem;
+  color: #374151;
+}
+
+.ck-status-upper {
+  text-transform: uppercase;
+}
+
+.ck-status-cap {
+  text-transform: capitalize;
+}
+
+.ck-confirm-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.ck-info-heading {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.ck-info-body {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #374151;
+  line-height: 1.6;
+}
+
+.ck-invoice-totals {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e5e7eb;
+  max-width: 360px;
+  margin-left: auto;
+}

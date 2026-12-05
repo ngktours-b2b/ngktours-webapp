@@ -1,8 +1,10 @@
 /**
  * Environment access for Supabase and app configuration.
  *
- * - getPublicEnv(): NEXT_PUBLIC_* values only. Safe for browser and server.
- * - getServerEnv(): SERVER ONLY. Never import its result into a Client Component.
+ * - getSupabasePublicEnv(): NEXT_PUBLIC_* Supabase URL + anon/publishable key. Safe for browser and server.
+ * - getOptionalSupabasePublicEnv(): Same as above, returning null when Supabase is not yet configured.
+ * - getPublicEnv(): All NEXT_PUBLIC_* values including siteUrl. Safe for browser and server.
+ * - getServerEnv(): SERVER ONLY. Never import or call from a Client Component.
  *
  * Validation is lazy: it runs when a getter is called, not at module import.
  * The app keeps building and running on the mock/localStorage flows while
@@ -11,9 +13,12 @@
  * Process env keys are referenced literally so Next.js can inline NEXT_PUBLIC_* values.
  */
 
-export type PublicEnv = {
+export type SupabasePublicEnv = {
   supabaseUrl: string;
   supabaseAnonKey: string;
+};
+
+export type PublicEnv = SupabasePublicEnv & {
   siteUrl: string;
 };
 
@@ -29,24 +34,60 @@ function requireValue(name: string, value: string | undefined): string {
   return trimmed;
 }
 
-function requireUrl(name: string, value: string | undefined): string {
+function requireHttpUrl(name: string, value: string | undefined): string {
   const raw = requireValue(name, value);
+  let parsed: URL;
   try {
-    new URL(raw);
+    parsed = new URL(raw);
   } catch {
     throw new Error(`Environment variable ${name} must be a valid absolute URL`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Environment variable ${name} must use http or https protocol`);
   }
   return raw;
 }
 
+function readSupabaseAnonKey(): string | undefined {
+  return (
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
+  );
+}
+
+export function getSupabasePublicEnv(): SupabasePublicEnv {
+  return {
+    supabaseUrl: requireHttpUrl(
+      "NEXT_PUBLIC_SUPABASE_URL",
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    ),
+    supabaseAnonKey: requireValue("NEXT_PUBLIC_SUPABASE_ANON_KEY", readSupabaseAnonKey()),
+  };
+}
+
+/**
+ * Returns validated Supabase public env when configured, or null when both values are unset.
+ * Used by request-level session refresh (src/proxy.ts) so existing public routes continue
+ * working before Supabase credentials are configured locally.
+ */
+export function getOptionalSupabasePublicEnv(): SupabasePublicEnv | null {
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const rawKey = readSupabaseAnonKey();
+
+  if (!rawUrl || !rawKey) {
+    return null;
+  }
+
+  return {
+    supabaseUrl: requireHttpUrl("NEXT_PUBLIC_SUPABASE_URL", rawUrl),
+    supabaseAnonKey: rawKey,
+  };
+}
+
 export function getPublicEnv(): PublicEnv {
   return {
-    supabaseUrl: requireUrl("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL),
-    supabaseAnonKey: requireValue(
-      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    ),
-    siteUrl: requireUrl("NEXT_PUBLIC_SITE_URL", process.env.NEXT_PUBLIC_SITE_URL),
+    ...getSupabasePublicEnv(),
+    siteUrl: requireHttpUrl("NEXT_PUBLIC_SITE_URL", process.env.NEXT_PUBLIC_SITE_URL),
   };
 }
 

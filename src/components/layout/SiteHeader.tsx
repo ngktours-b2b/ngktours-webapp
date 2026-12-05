@@ -3,37 +3,26 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { signOutStorefrontAction } from "@/app/(public)/login/actions";
 import { currencies, languages, productLinks } from "@/data/mock/nav";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { useCart } from "@/components/cart/CartProvider";
-import { BRAND_LOGO, BRAND_NAME } from "@/lib/brand";
-
-function subscribeAuth(onStoreChange: () => void) {
-  if (typeof window === "undefined") return () => {};
-  const handler = () => onStoreChange();
-  window.addEventListener("storage", handler);
-  window.addEventListener("ngk-auth-change", handler);
-  return () => {
-    window.removeEventListener("storage", handler);
-    window.removeEventListener("ngk-auth-change", handler);
-  };
-}
-
-function getSignedInSnapshot() {
-  try {
-    return window.localStorage.getItem("ngk_signed_in") === "1";
-  } catch {
-    return false;
-  }
-}
-
-function getSignedInServerSnapshot() {
-  return false;
-}
+import { useStorefrontAuth } from "@/lib/auth/storefront-auth-context";
+import {
+  getStorefrontDashboardLabel,
+  getStorefrontDashboardPath,
+} from "@/lib/auth/storefront-paths";
+import { DEFAULT_BRANDING } from "@/lib/brand";
+import type { BrandingSettings } from "@/types/branding";
 
 type SiteHeaderProps = {
+  branding?: Pick<BrandingSettings, "brandName" | "logoHeaderPath">;
   onFindBooking?: () => void;
+  /** Opens the mobile auth popup instead of navigating to /login. */
+  onMobileSignIn?: () => void;
+  /** Desktop sign-in destination (includes optional ?next= return path). */
+  signInHref?: string;
 };
 
 function useClickOutside(open: boolean, onClose: () => void) {
@@ -56,9 +45,22 @@ function useClickOutside(open: boolean, onClose: () => void) {
   return ref;
 }
 
-export function SiteHeader({ onFindBooking }: SiteHeaderProps) {
+export function SiteHeader({
+  branding = DEFAULT_BRANDING,
+  onFindBooking,
+  onMobileSignIn,
+  signInHref = "/login",
+}: SiteHeaderProps) {
   const pathname = usePathname();
   const { count: cartCount } = useCart();
+  const { user } = useStorefrontAuth();
+  const signedIn = Boolean(user);
+  const brandName = branding.brandName;
+  const brandLogo = branding.logoHeaderPath;
+  const accountLabel = user?.fullName.trim() || user?.email || "Account";
+  const dashboardHref = user ? getStorefrontDashboardPath(user.accountType) : "/dashboard";
+  const dashboardLabel = user ? getStorefrontDashboardLabel(user.accountType) : "Dashboard";
+
   /** Overlay only on photo-hero pages so funnel content sits below the header. */
   const overlay = pathname === "/" || pathname === "/tours" || pathname === "/transfers";
   const [scrolled, setScrolled] = useState(false);
@@ -67,8 +69,6 @@ export function SiteHeader({ onFindBooking }: SiteHeaderProps) {
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  /** Placeholder auth flag until real session wiring exists. */
-  const signedIn = useSyncExternalStore(subscribeAuth, getSignedInSnapshot, getSignedInServerSnapshot);
   const [currency, setCurrency] = useState<(typeof currencies)[number]>(currencies[0]);
   const [language, setLanguage] = useState<(typeof languages)[number]>(languages[0]);
   const [mobileSection, setMobileSection] = useState("");
@@ -84,25 +84,6 @@ export function SiteHeader({ onFindBooking }: SiteHeaderProps) {
   const closeMobile = () => {
     setMobile(false);
     setMobileSection("");
-  };
-
-  const markSignedIn = () => {
-    try {
-      window.localStorage.setItem("ngk_signed_in", "1");
-      window.dispatchEvent(new Event("ngk-auth-change"));
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const markSignedOut = () => {
-    setAccountOpen(false);
-    try {
-      window.localStorage.removeItem("ngk_signed_in");
-      window.dispatchEvent(new Event("ngk-auth-change"));
-    } catch {
-      /* ignore */
-    }
   };
 
   useEffect(() => {
@@ -141,14 +122,49 @@ export function SiteHeader({ onFindBooking }: SiteHeaderProps) {
     .filter(Boolean)
     .join(" ");
 
+  const signedInMenu = (
+    <>
+      <Link
+        href="/myaccount"
+        className="hd-menu-item"
+        role="menuitem"
+        onClick={() => {
+          setAccountOpen(false);
+          closeMobile();
+        }}
+      >
+        <MaterialIcon name="manage_accounts" className="!text-[20px]" />
+        <span className="hd-menu-text">My Account</span>
+      </Link>
+      <Link
+        href={dashboardHref}
+        className="hd-menu-item"
+        role="menuitem"
+        onClick={() => {
+          setAccountOpen(false);
+          closeMobile();
+        }}
+      >
+        <MaterialIcon name="dashboard" className="!text-[20px]" />
+        <span className="hd-menu-text">{dashboardLabel}</span>
+      </Link>
+      <form action={signOutStorefrontAction} className="contents">
+        <button type="submit" className="hd-menu-item" role="menuitem">
+          <MaterialIcon name="logout" className="!text-[20px]" />
+          <span className="hd-menu-text">Sign out</span>
+        </button>
+      </form>
+    </>
+  );
+
   return (
     <header className={headerClass}>
       <div className="hd-inner">
         <div className="hd-side">
-          <Link href="/" className="hd-logo" aria-label={BRAND_NAME}>
+          <Link href="/" className="hd-logo" aria-label={brandName}>
             <Image
-              src={BRAND_LOGO}
-              alt={BRAND_NAME}
+              src={brandLogo}
+              alt={brandName}
               width={160}
               height={40}
               priority
@@ -263,92 +279,34 @@ export function SiteHeader({ onFindBooking }: SiteHeaderProps) {
             </div>
           </div>
 
-          <div className={`hd-drop hd-desktop ${accountOpen ? "is-open" : ""}`} ref={accountRef}>
-            <button
-              type="button"
-              className="btn hd-account-btn"
-              aria-expanded={accountOpen}
-              aria-haspopup="menu"
-              onClick={() => {
-                setAccountOpen((v) => !v);
-                setCurrencyOpen(false);
-                setLangOpen(false);
-              }}
-            >
-              <MaterialIcon name={signedIn ? "person" : "login"} className="hd-icon !text-[18px]" />
-              <span>{signedIn ? "Account" : "Sign in"}</span>
-              <MaterialIcon name="expand_more" className="hd-chevron !text-[18px]" />
-            </button>
-            <div className="hd-menu is-end" role="menu">
-              {signedIn ? (
-                <>
-                  <Link
-                    href="/dashboard"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => setAccountOpen(false)}
-                  >
-                    <MaterialIcon name="dashboard" className="!text-[20px]" />
-                    <span className="hd-menu-text">Dashboard</span>
-                  </Link>
-                  <Link
-                    href="/profile"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => setAccountOpen(false)}
-                  >
-                    <MaterialIcon name="manage_accounts" className="!text-[20px]" />
-                    <span className="hd-menu-text">Profile</span>
-                  </Link>
-                  <Link
-                    href="/bookings"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => setAccountOpen(false)}
-                  >
-                    <MaterialIcon name="confirmation_number" className="!text-[20px]" />
-                    <span className="hd-menu-text">My Bookings</span>
-                  </Link>
-                  <button
-                    type="button"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={markSignedOut}
-                  >
-                    <MaterialIcon name="logout" className="!text-[20px]" />
-                    <span className="hd-menu-text">Sign out</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Link
-                    href="/login"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      markSignedIn();
-                      setAccountOpen(false);
-                    }}
-                  >
-                    <MaterialIcon name="login" className="!text-[20px]" />
-                    <span className="hd-menu-text">Login</span>
-                  </Link>
-                  <Link
-                    href="/register"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      markSignedIn();
-                      setAccountOpen(false);
-                    }}
-                  >
-                    <MaterialIcon name="person_add" className="!text-[20px]" />
-                    <span className="hd-menu-text">Register</span>
-                  </Link>
-                </>
-              )}
+          {signedIn ? (
+            <div className={`hd-drop hd-desktop ${accountOpen ? "is-open" : ""}`} ref={accountRef}>
+              <button
+                type="button"
+                className="btn hd-account-btn"
+                aria-expanded={accountOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  setAccountOpen((v) => !v);
+                  setCurrencyOpen(false);
+                  setLangOpen(false);
+                }}
+              >
+                <MaterialIcon name="person" className="hd-icon !text-[18px]" />
+                <span>Account</span>
+                <MaterialIcon name="expand_more" className="hd-chevron !text-[18px]" />
+              </button>
+              <div className="hd-menu is-end" role="menu">
+                <div className="hd-menu-label">{accountLabel}</div>
+                {signedInMenu}
+              </div>
             </div>
-          </div>
+          ) : (
+            <Link href={signInHref} className="btn hd-account-btn hd-desktop">
+              <MaterialIcon name="login" className="hd-icon !text-[18px]" />
+              <span>Sign in</span>
+            </Link>
+          )}
 
           <Link href="/cart" className="hd-icon-btn hd-cart" aria-label={cartCount > 0 ? `Cart (${cartCount})` : "Cart"}>
             <MaterialIcon name="shopping_cart" className="!text-[22px]" />
@@ -500,78 +458,30 @@ export function SiteHeader({ onFindBooking }: SiteHeaderProps) {
             </div>
           )}
 
-          <div className="hd-mobile-divider" />
-
           {signedIn ? (
             <>
-              <Link href="/dashboard" className="hd-menu-item" onClick={closeMobile}>
-                <MaterialIcon name="dashboard" className="!text-[20px]" />
-                <span className="hd-menu-text">Dashboard</span>
-              </Link>
-              <Link href="/profile" className="hd-menu-item" onClick={closeMobile}>
-                <MaterialIcon name="manage_accounts" className="!text-[20px]" />
-                <span className="hd-menu-text">Profile</span>
-              </Link>
-              <Link href="/bookings" className="hd-menu-item" onClick={closeMobile}>
-                <MaterialIcon name="confirmation_number" className="!text-[20px]" />
-                <span className="hd-menu-text">My Bookings</span>
-              </Link>
-              <button
-                type="button"
-                className="hd-menu-item"
-                onClick={() => {
-                  markSignedOut();
-                  closeMobile();
-                }}
-              >
-                <MaterialIcon name="logout" className="!text-[20px]" />
-                <span className="hd-menu-text">Sign out</span>
-              </button>
+              <div className="hd-mobile-divider" />
+              {signedInMenu}
             </>
-          ) : (
-            <>
-              <Link
-                href="/login"
-                className="hd-menu-item"
-                onClick={() => {
-                  markSignedIn();
-                  closeMobile();
-                }}
-              >
-                <MaterialIcon name="login" className="!text-[20px]" />
-                <span className="hd-menu-text">Login</span>
-              </Link>
-              <Link
-                href="/register"
-                className="hd-menu-item"
-                onClick={() => {
-                  markSignedIn();
-                  closeMobile();
-                }}
-              >
-                <MaterialIcon name="person_add" className="!text-[20px]" />
-                <span className="hd-menu-text">Register</span>
-              </Link>
-            </>
-          )}
+          ) : null}
         </nav>
 
         <div className="hd-mobile-actions">
           {signedIn ? (
-            <Link href="/dashboard" className="btn w-full" onClick={closeMobile}>
-              Dashboard
+            <Link href="/myaccount" className="btn w-full" onClick={closeMobile}>
+              My Account
             </Link>
           ) : (
-            <Link
-              href="/login"
+            <button
+              type="button"
               className="btn w-full"
               onClick={() => {
-                markSignedIn();
                 closeMobile();
+                onMobileSignIn?.();
               }}
             >
               Sign in
-            </Link>
+            </button>
           )}
         </div>
       </div>

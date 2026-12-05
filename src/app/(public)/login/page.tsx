@@ -1,0 +1,53 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { StorefrontAuthPanel } from "@/components/auth/StorefrontAuthPanel";
+import { StorefrontLoginPageClient } from "@/components/auth/StorefrontLoginPageClient";
+import { resolveSafeReturnPath } from "@/lib/auth/safe-return-path";
+import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import "@/styles/pages/auth/auth.css";
+
+export const metadata: Metadata = {
+  title: "Sign In",
+};
+
+type LoginPageProps = {
+  searchParams: Promise<{ next?: string }>;
+};
+
+async function StorefrontAuthGate({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
+  const params = await searchParams;
+  const returnTo = resolveSafeReturnPath(params.next);
+
+  const supabase = await createSupabaseServerClient();
+  const user = await getVerifiedStorefrontUserContext(supabase);
+  if (user) {
+    redirect(returnTo);
+  }
+
+  return <StorefrontAuthPanel returnTo={returnTo} />;
+}
+
+export default function StorefrontLoginPage({ searchParams }: LoginPageProps) {
+  return (
+    <StorefrontLoginPageClient>
+      <Suspense
+        fallback={
+          <div className="space-y-4">
+            <div className="h-11 w-full animate-pulse rounded-xl bg-slate-100" />
+            <div className="h-11 w-full animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-11 w-full animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-11 w-full animate-pulse rounded-lg bg-slate-200" />
+          </div>
+        }
+      >
+        <StorefrontAuthGate searchParams={searchParams} />
+      </Suspense>
+    </StorefrontLoginPageClient>
+  );
+}

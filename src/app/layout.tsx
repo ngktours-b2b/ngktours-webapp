@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
-import { SiteShell } from "@/components/layout/SiteShell";
-import { SiteFooter } from "@/components/layout/SiteFooter";
-import { CartProvider } from "@/components/cart/CartProvider";
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import "./globals.css";
 
@@ -39,12 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,200..400,0..1,0&display=swap"
         />
       </head>
-      <body className="min-h-full flex flex-col">
-        <CartProvider>
-          <SiteShell>{children}</SiteShell>
-          <SiteFooter />
-        </CartProvider>
-      </body>
+      <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
 }
