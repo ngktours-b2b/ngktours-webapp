@@ -1,0 +1,298 @@
+/* CMS SMTP / Email settings — route-scoped styles */
+
+.cms-smtp-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+.cms-smtp-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #dbe4f0;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(circle at top right, rgba(59, 130, 246, 0.16), transparent 42%),
+    linear-gradient(135deg, #0b3a6e 0%, #0f4c81 48%, #155e75 100%);
+  color: #fff;
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 10px 30px rgba(15, 58, 110, 0.18);
+}
+
+.cms-smtp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.9rem;
+  background: #f8fafc;
+}
+
+.cms-smtp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: #64748b;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cms-smtp-tab:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.cms-smtp-tab[data-active="true"] {
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.cms-smtp-provider-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .cms-smtp-provider-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cms-smtp-provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: #fff;
+  padding: 1.25rem;
+}
+
+.cms-smtp-route-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: #fff;
+}
+
+.cms-smtp-route-table th,
+.cms-smtp-route-table td {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid #f1f5f9;
+  text-align: start;
+  vertical-align: top;
+}
+
+.cms-smtp-route-table th {
+  background: #f8fafc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.cms-smtp-route-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.cms-smtp-provider-toggle {
+  display: inline-flex;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 0.7rem;
+  background: #f1f5f9;
+}
+
+.cms-smtp-provider-toggle label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 0.55rem;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+}
+
+.cms-smtp-provider-toggle label[data-checked="true"],
+.cms-smtp-provider-toggle label:has(input:checked) {
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.cms-smtp-provider-toggle input {
+  accent-color: #2563eb;
+}
+
+/* ---- Templates workspace (full-width, no cramped columns) ---- */
+
+.cms-smtp-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: #fff;
+  padding: 1rem;
+}
+
+.cms-smtp-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.cms-smtp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #334155;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.cms-smtp-pill[data-active="true"] {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.cms-smtp-pill[data-tone="op"][data-active="true"] {
+  border-color: #0b3a6e;
+  background: #0b3a6e;
+  color: #fff;
+}
+
+.cms-smtp-editor-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.9rem;
+  background: #f8fafc;
+  padding: 1rem;
+}
+
+.cms-smtp-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cms-smtp-mode-switch {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 0.65rem;
+  background: #e2e8f0;
+}
+
+.cms-smtp-mode-switch button {
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: #475569;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.cms-smtp-mode-switch button[data-active="true"] {
+  background: #fff;
+  color: #0f172a;
+}
+
+.cms-smtp-field-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@media (min-width: 768px) {
+  .cms-smtp-field-grid {
+    grid-template-columns: minmax(0, 1fr) 160px;
+  }
+}
+
+.cms-smtp-html-editor {
+  width: 100%;
+  min-height: 320px;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.9rem 1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.cms-smtp-html-editor:focus {
+  outline: none;
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.cms-smtp-preview-frame {
+  width: 100%;
+  min-height: 420px;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  background: #fff;
+  overflow: hidden;
+}
+
+.cms-smtp-preview-frame iframe {
+  width: 100%;
+  min-height: 420px;
+  border: 0;
+  background: #fff;
+}
+
+.cms-smtp-var-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.cms-smtp-var-chip:hover {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.cms-smtp-assigned-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}

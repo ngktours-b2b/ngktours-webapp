@@ -8,7 +8,7 @@ import {
   loadMediaStorageSettings,
 } from "@/lib/cms/media";
 import { canManageCmsMedia } from "@/lib/media/permissions";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Media Gallery",
@@ -25,7 +25,7 @@ export default async function CmsMediaGalleryPage() {
     redirect("/cmsadmin/dashboard");
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getCachedSupabaseServerClient();
   const [
     { destinations, migrationPending: destinationsPending },
     { settings, migrationPending: settingsPending },

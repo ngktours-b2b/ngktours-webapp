@@ -8,7 +8,7 @@ import {
   loadMediaStorageSettings,
 } from "@/lib/cms/media";
 import { canManageMediaStorageSettings } from "@/lib/media/permissions";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Storage Settings",
@@ -25,7 +25,7 @@ export default async function CmsMediaStorageSettingsPage() {
     redirect("/cmsadmin/dashboard");
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getCachedSupabaseServerClient();
   const [{ settings, migrationPending }, { stats }] = await Promise.all([
     loadMediaStorageSettings(supabase),
     loadMediaLibraryStats(supabase),

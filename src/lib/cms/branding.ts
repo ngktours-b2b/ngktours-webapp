@@ -1,12 +1,15 @@
 import "server-only";
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { buildBrandSiteUrl, DEFAULT_BRANDING } from "@/lib/brand";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { BrandingSettings } from "@/types/branding";
 import type { Database } from "@/types/database.types";
+
+export const CMS_BRANDING_CACHE_TAG = "cms-branding";
 
 type BrandingRow = Database["public"]["Tables"]["cms_branding_settings"]["Row"];
 
@@ -34,6 +37,68 @@ function mapBrandingRow(row: BrandingRow): BrandingSettings {
   };
 }
 
+async function readBrandingRow(
+  client: SupabaseClient<Database>,
+): Promise<{ branding: BrandingSettings; migrationPending: boolean }> {
+  const { data, error } = await client
+    .from("cms_branding_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (error) {
+    const code = error.code ?? "";
+    const message = (error.message ?? "").toLowerCase();
+    const migrationPending =
+      code === "42P01" ||
+      code === "PGRST205" ||
+      code === "PGRST116" ||
+      message.includes("cms_branding_settings") ||
+      message.includes("schema cache") ||
+      message.includes("does not exist");
+
+    return { branding: DEFAULT_BRANDING, migrationPending };
+  }
+
+  if (!data) {
+    return { branding: DEFAULT_BRANDING, migrationPending: false };
+  }
+
+  return { branding: mapBrandingRow(data), migrationPending: false };
+}
+
+/**
+ * Public branding read that does not depend on request cookies, so it can be
+ * cross-request cached safely (table is public-read via RLS).
+ */
+async function loadPublicBrandingSettings(): Promise<{
+  branding: BrandingSettings;
+  migrationPending: boolean;
+}> {
+  const publicEnv = getOptionalSupabasePublicEnv();
+  if (!publicEnv) {
+    return { branding: DEFAULT_BRANDING, migrationPending: false };
+  }
+
+  try {
+    const client = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    return await readBrandingRow(client);
+  } catch {
+    return { branding: DEFAULT_BRANDING, migrationPending: false };
+  }
+}
+
+const getCrossRequestBrandingSettings = unstable_cache(
+  loadPublicBrandingSettings,
+  ["cms-branding-settings-v1"],
+  {
+    revalidate: 120,
+    tags: [CMS_BRANDING_CACHE_TAG],
+  },
+);
+
 export async function loadBrandingSettings(
   supabase?: SupabaseClient<Database>,
 ): Promise<{ branding: BrandingSettings; migrationPending: boolean }> {
@@ -42,32 +107,10 @@ export async function loadBrandingSettings(
   }
 
   try {
-    const client = supabase ?? (await createSupabaseServerClient());
-    const { data, error } = await client
-      .from("cms_branding_settings")
-      .select("*")
-      .eq("id", 1)
-      .maybeSingle();
-
-    if (error) {
-      const code = error.code ?? "";
-      const message = (error.message ?? "").toLowerCase();
-      const migrationPending =
-        code === "42P01" ||
-        code === "PGRST205" ||
-        code === "PGRST116" ||
-        message.includes("cms_branding_settings") ||
-        message.includes("schema cache") ||
-        message.includes("does not exist");
-
-      return { branding: DEFAULT_BRANDING, migrationPending };
+    if (supabase) {
+      return await readBrandingRow(supabase);
     }
-
-    if (!data) {
-      return { branding: DEFAULT_BRANDING, migrationPending: false };
-    }
-
-    return { branding: mapBrandingRow(data), migrationPending: false };
+    return await getCrossRequestBrandingSettings();
   } catch {
     return { branding: DEFAULT_BRANDING, migrationPending: false };
   }
@@ -75,7 +118,27 @@ export async function loadBrandingSettings(
 
 /**
  * Request-memoized branding load for CMS layouts/pages.
+ * Uses a short cross-request cache so CMS soft-nav does not re-hit Supabase
+ * for the same public branding singleton on every click.
  */
 export const getCachedBrandingSettings = cache(async () => {
   return loadBrandingSettings();
 });
+
+/**
+ * Fresh branding read for the branding editor (bypass cross-request cache).
+ */
+export async function loadFreshBrandingSettings(): Promise<{
+  branding: BrandingSettings;
+  migrationPending: boolean;
+}> {
+  if (!getOptionalSupabasePublicEnv()) {
+    return { branding: DEFAULT_BRANDING, migrationPending: false };
+  }
+  try {
+    const client = await createSupabaseServerClient();
+    return await readBrandingRow(client);
+  } catch {
+    return { branding: DEFAULT_BRANDING, migrationPending: false };
+  }
+}

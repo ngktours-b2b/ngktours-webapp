@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   refreshDatabaseSettingsAction,
   testDatabaseConnectionAction,
@@ -15,7 +15,7 @@ import type {
 
 type Props = {
   envStatus: DatabaseEnvStatus;
-  initialTest: DatabaseConnectionTestResult;
+  initialTest: DatabaseConnectionTestResult | null;
   canManage: boolean;
 };
 
@@ -51,13 +51,14 @@ export function DatabaseSettingsClient({
   canManage,
 }: Props) {
   const [state, setState] = useState<DatabaseSettingsActionState>({
-    ok: initialTest.ok,
-    message: initialTest.ok ? initialTest.message : null,
-    error: initialTest.ok ? null : initialTest.message,
+    ok: initialTest?.ok ?? false,
+    message: initialTest?.ok ? initialTest.message : null,
+    error: initialTest && !initialTest.ok ? initialTest.message : null,
     envStatus: initialEnv,
-    test: initialTest,
+    test: initialTest ?? undefined,
   });
   const [isPending, startTransition] = useTransition();
+  const autoTestStarted = useRef(false);
 
   const envStatus = state.envStatus ?? initialEnv;
   const test = state.test ?? initialTest;
@@ -70,6 +71,16 @@ export function DatabaseSettingsClient({
       setState(result);
     });
   };
+
+  // Run the heavy schema probe after paint so opening this page stays fast.
+  useEffect(() => {
+    if (!canManage || initialTest || autoTestStarted.current) return;
+    autoTestStarted.current = true;
+    startTransition(async () => {
+      const result = await testDatabaseConnectionAction();
+      setState(result);
+    });
+  }, [canManage, initialTest]);
 
   return (
     <div className="space-y-6">
@@ -115,7 +126,7 @@ export function DatabaseSettingsClient({
         </div>
       ) : null}
 
-      {!test.schemaReady ? (
+      {test && !test.schemaReady ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <p className="font-semibold">Schema not fully applied</p>
           <p className="mt-1">
@@ -130,31 +141,36 @@ export function DatabaseSettingsClient({
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-slate-900">Connection status</h2>
           <StatusPill
-            ok={test.ok}
-            label={test.ok ? "Connected" : "Not ready"}
+            ok={test ? test.ok : null}
+            label={test ? (test.ok ? "Connected" : "Not ready") : isPending ? "Testing…" : "Pending"}
           />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl bg-slate-50 p-3">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Auth API</p>
             <p className="mt-1 text-sm font-semibold text-slate-900">
-              {test.authApiOk ? "Reachable" : "Failed"}
+              {test ? (test.authApiOk ? "Reachable" : "Failed") : "—"}
             </p>
           </div>
           <div className="rounded-xl bg-slate-50 p-3">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Database API</p>
             <p className="mt-1 text-sm font-semibold text-slate-900">
-              {test.databaseApiOk ? "Reachable" : "Failed"}
+              {test ? (test.databaseApiOk ? "Reachable" : "Failed") : "—"}
             </p>
           </div>
           <div className="rounded-xl bg-slate-50 p-3">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Last tested</p>
             <p className="mt-1 text-sm font-semibold text-slate-900">
-              {new Date(test.testedAt).toLocaleString()}
+              {test ? new Date(test.testedAt).toLocaleString() : "Not yet"}
             </p>
           </div>
         </div>
-        <p className="mt-4 text-sm text-slate-600">{test.message}</p>
+        <p className="mt-4 text-sm text-slate-600">
+          {test?.message ??
+            (isPending
+              ? "Running connection and schema checks…"
+              : "Click Test database connection to probe Auth, Database, and schema health.")}
+        </p>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -194,21 +210,34 @@ export function DatabaseSettingsClient({
           Core tables required for CMS login, RBAC, branding, and media.
         </p>
         <div className="divide-y divide-slate-100">
-          {test.checks.map((check) => (
-            <div key={check.id} className="flex items-start justify-between gap-3 py-3">
-              <div>
-                <p className="text-sm font-medium text-slate-800">{check.label}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{check.detail}</p>
+          {test ? (
+            test.checks.map((check) => (
+              <div key={check.id} className="flex items-start justify-between gap-3 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-800">{check.label}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{check.detail}</p>
+                </div>
+                <StatusPill ok={check.ok} label={check.ok ? "OK" : "Missing"} />
               </div>
-              <StatusPill ok={check.ok} label={check.ok ? "OK" : "Missing"} />
-            </div>
-          ))}
+            ))
+          ) : (
+            <p className="py-3 text-sm text-slate-500">
+              {isPending ? "Checking schema tables…" : "Schema checks appear after the first connection test."}
+            </p>
+          )}
         </div>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="mb-3 text-sm font-semibold text-slate-900">Related settings</h2>
         <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            href="/cmsadmin/dashboard/settings/smtp"
+            className="rounded-xl border border-slate-200 px-4 py-3 hover:border-blue-200 hover:bg-blue-50/40"
+          >
+            <p className="text-sm font-semibold text-slate-900">SMTP / Email</p>
+            <p className="mt-1 text-xs text-slate-500">Resend, Postmark, and purpose routing</p>
+          </Link>
           <Link
             href="/cmsadmin/dashboard/settings/media-storage"
             className="rounded-xl border border-slate-200 px-4 py-3 hover:border-blue-200 hover:bg-blue-50/40"

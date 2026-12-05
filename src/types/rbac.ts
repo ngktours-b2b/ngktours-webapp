@@ -31,6 +31,7 @@ export const PERMISSION_CODES = [
   "cms.content.manage",
   "cms.branding.manage",
   "cms.media.manage",
+  "cms.smtp.manage",
   "cms.seo.manage",
   "cms.navigation.manage",
   "cms.blog.manage",

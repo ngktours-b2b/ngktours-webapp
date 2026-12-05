@@ -3,6 +3,7 @@ import "server-only";
 import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -202,6 +203,47 @@ export async function objectExists(objectKey: string): Promise<boolean | R2Servi
   const result = await headR2Object(objectKey);
   if (!result.ok) return result;
   return result.exists;
+}
+
+/**
+ * Reads the first `maxBytes` of an R2 object for magic-byte MIME verification.
+ */
+export async function readR2ObjectPrefix(
+  objectKey: string,
+  maxBytes = 512,
+): Promise<{ ok: true; bytes: Uint8Array } | R2ServiceError> {
+  if (!assertSafeObjectKey(objectKey)) {
+    return fail("invalid_key", "Object key is not allowed.");
+  }
+
+  const configured = getConfiguredR2();
+  if (!configured.ok) {
+    return fail(
+      "missing_config",
+      `R2 is not fully configured. Missing: ${configured.missing.join(", ")}.`,
+    );
+  }
+
+  try {
+    const response = await configured.client.send(
+      new GetObjectCommand({
+        Bucket: configured.config.bucketName,
+        Key: objectKey,
+        Range: `bytes=0-${Math.max(0, maxBytes - 1)}`,
+      }),
+    );
+
+    if (!response.Body) {
+      return fail("empty_object", "Uploaded object has no readable body.");
+    }
+
+    const raw = await response.Body.transformToByteArray();
+    return { ok: true, bytes: raw };
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "Failed to read the R2 object for MIME checks.";
+    return fail("get_failed", detail);
+  }
 }
 
 export async function deleteR2Object(

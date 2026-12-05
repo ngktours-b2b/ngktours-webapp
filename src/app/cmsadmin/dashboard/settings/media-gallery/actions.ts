@@ -11,7 +11,12 @@ import {
   mapMediaRow,
 } from "@/lib/cms/media";
 import { canManageCmsMedia } from "@/lib/media/permissions";
-import { mediaKindFromMime, isAllowedMimeType } from "@/lib/media/mime";
+import {
+  detectMimeFromBytes,
+  isAllowedMimeType,
+  mediaKindFromMime,
+  mimeMatchesDeclared,
+} from "@/lib/media/mime";
 import { buildMediaObjectKey, isValidSlug, toKebabSlug } from "@/lib/media/object-keys";
 import { consumeRateLimit } from "@/lib/media/rate-limit";
 import {
@@ -19,9 +24,12 @@ import {
   deleteR2Object,
   deleteR2Objects,
   headR2Object,
+  readR2ObjectPrefix,
 } from "@/lib/media/r2-service";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { mapSafeAdminError, parseUuid } from "@/lib/validation/cms";
+import type { Database, Json } from "@/types/database.types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   MEDIA_CATEGORIES,
   MEDIA_ROLES,
@@ -47,6 +55,54 @@ function revalidateMediaPaths() {
   revalidatePath("/cmsadmin/dashboard/settings/media-gallery");
   revalidatePath("/cmsadmin/dashboard/settings/media-storage");
   revalidatePath("/cmsadmin/dashboard/content/branding");
+}
+
+async function writeMediaAuditLog(
+  supabase: SupabaseClient<Database>,
+  action: "cms.media.upload" | "cms.media.update" | "cms.media.delete" | "cms.media.replace",
+  resourceId: string,
+  metadata: Record<string, Json | undefined>,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const cleanMetadata = Object.fromEntries(
+    Object.entries(metadata).filter(([, value]) => value !== undefined),
+  ) as Record<string, Json>;
+
+  const { error } = await supabase.rpc("admin_write_cms_media_audit_log", {
+    p_action: action,
+    p_resource_id: resourceId,
+    p_metadata: cleanMetadata,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      error: mapSafeAdminError(error, "Media change saved but audit logging failed."),
+    };
+  }
+  return { ok: true };
+}
+
+async function verifyUploadedObjectMime(
+  objectKey: string,
+  declaredMime: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const prefix = await readR2ObjectPrefix(objectKey, 512);
+  if (!prefix.ok) {
+    return { ok: false, error: prefix.message };
+  }
+
+  const detected = detectMimeFromBytes(prefix.bytes);
+  if (!mimeMatchesDeclared(declaredMime.trim().toLowerCase(), detected)) {
+    await deleteR2Object(objectKey);
+    return {
+      ok: false,
+      error: detected
+        ? `File content MIME (${detected}) does not match declared type (${declaredMime}).`
+        : "Unable to verify file content type from magic bytes.",
+    };
+  }
+
+  return { ok: true };
 }
 
 function parseCategory(value: unknown): MediaCategory | null {
@@ -265,6 +321,11 @@ export async function confirmMediaUploadAction(
     };
   }
 
+  const mimeCheck = await verifyUploadedObjectMime(objectKey, input.mimeType);
+  if (!mimeCheck.ok) {
+    return { ok: false, message: null, error: mimeCheck.error };
+  }
+
   const { settings } = await loadMediaStorageSettings(gate.supabase);
   if (!isAllowedMimeType(input.mimeType, settings.allowedMimeTypes)) {
     await deleteR2Object(objectKey);
@@ -324,6 +385,14 @@ export async function confirmMediaUploadAction(
     }
 
     await gate.supabase.rpc("admin_touch_cms_media_last_upload");
+    const audit = await writeMediaAuditLog(gate.supabase, "cms.media.replace", data.id, {
+      object_key: objectKey,
+      mime_type: input.mimeType,
+      file_size: remoteSize,
+    });
+    if (!audit.ok) {
+      return { ok: false, message: null, error: audit.error, media: mapMediaRow(data) };
+    }
     revalidateMediaPaths();
 
     return {
@@ -376,19 +445,15 @@ export async function confirmMediaUploadAction(
 
   await gate.supabase.rpc("admin_touch_cms_media_last_upload");
 
-  await gate.supabase.from("audit_logs").insert({
-    actor_user_id: gate.staff.userId,
-    actor_email: gate.staff.email,
-    action: "cms.media.upload",
-    resource_type: "cms_media_assets",
-    resource_id: data.id,
-    metadata: {
-      object_key: objectKey,
-      category,
-      mime_type: input.mimeType,
-      file_size: remoteSize,
-    },
+  const audit = await writeMediaAuditLog(gate.supabase, "cms.media.upload", data.id, {
+    object_key: objectKey,
+    category,
+    mime_type: input.mimeType,
+    file_size: remoteSize,
   });
+  if (!audit.ok) {
+    return { ok: false, message: null, error: audit.error, media: mapMediaRow(data) };
+  }
 
   revalidateMediaPaths();
 
@@ -457,14 +522,12 @@ export async function updateMediaMetadataAction(input: {
     };
   }
 
-  await gate.supabase.from("audit_logs").insert({
-    actor_user_id: gate.staff.userId,
-    actor_email: gate.staff.email,
-    action: "cms.media.update",
-    resource_type: "cms_media_assets",
-    resource_id: data.id,
-    metadata: { object_key: data.object_key },
+  const audit = await writeMediaAuditLog(gate.supabase, "cms.media.update", data.id, {
+    object_key: data.object_key,
   });
+  if (!audit.ok) {
+    return { ok: false, message: null, error: audit.error, media: mapMediaRow(data) };
+  }
 
   revalidateMediaPaths();
   return {
@@ -561,18 +624,24 @@ export async function deleteMediaAssetsAction(input: {
     };
   }
 
-  await gate.supabase.from("audit_logs").insert({
-    actor_user_id: gate.staff.userId,
-    actor_email: gate.staff.email,
-    action: "cms.media.delete",
-    resource_type: "cms_media_assets",
-    resource_id: rows.map((row) => row.id).join(","),
-    metadata: {
+  const audit = await writeMediaAuditLog(
+    gate.supabase,
+    "cms.media.delete",
+    rows.map((row) => row.id).join(","),
+    {
       count: rows.length,
       forced: Boolean(input.force),
       object_keys: objectKeys,
     },
-  });
+  );
+  if (!audit.ok) {
+    return {
+      ok: false,
+      message: null,
+      error: audit.error,
+      deletedIds: rows.map((row) => row.id),
+    };
+  }
 
   revalidateMediaPaths();
   return {

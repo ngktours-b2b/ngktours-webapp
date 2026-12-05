@@ -310,6 +310,166 @@ export type Database = {
           },
         ];
       };
+      cms_email_templates: {
+        Row: {
+          category:
+            | "otp_security"
+            | "booking_payment"
+            | "visa_documents"
+            | "trip_concierge"
+            | "post_trip"
+            | "marketing"
+            | "internal_ops";
+          created_at: string;
+          html_body: string;
+          id: string;
+          is_active: boolean;
+          name: string;
+          subject: string;
+          template_key: string;
+          text_body: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          category:
+            | "otp_security"
+            | "booking_payment"
+            | "visa_documents"
+            | "trip_concierge"
+            | "post_trip"
+            | "marketing"
+            | "internal_ops";
+          created_at?: string;
+          html_body: string;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          subject: string;
+          template_key: string;
+          text_body?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          category?:
+            | "otp_security"
+            | "booking_payment"
+            | "visa_documents"
+            | "trip_concierge"
+            | "post_trip"
+            | "marketing"
+            | "internal_ops";
+          created_at?: string;
+          html_body?: string;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          subject?: string;
+          template_key?: string;
+          text_body?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cms_email_templates_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cms_smtp_settings: {
+        Row: {
+          category_routing: Json;
+          created_at: string;
+          default_provider: "resend" | "postmark";
+          fallback_enabled: boolean;
+          id: number;
+          postmark_enabled: boolean;
+          postmark_from_email: string;
+          postmark_from_name: string;
+          postmark_last_test_at: string | null;
+          postmark_last_test_message: string | null;
+          postmark_last_test_ok: boolean | null;
+          postmark_message_stream: string;
+          postmark_reply_to: string;
+          postmark_server_token: string;
+          resend_api_key: string;
+          resend_enabled: boolean;
+          resend_from_email: string;
+          resend_from_name: string;
+          resend_last_test_at: string | null;
+          resend_last_test_message: string | null;
+          resend_last_test_ok: boolean | null;
+          resend_reply_to: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          category_routing?: Json;
+          created_at?: string;
+          default_provider?: "resend" | "postmark";
+          fallback_enabled?: boolean;
+          id?: number;
+          postmark_enabled?: boolean;
+          postmark_from_email?: string;
+          postmark_from_name?: string;
+          postmark_last_test_at?: string | null;
+          postmark_last_test_message?: string | null;
+          postmark_last_test_ok?: boolean | null;
+          postmark_message_stream?: string;
+          postmark_reply_to?: string;
+          postmark_server_token?: string;
+          resend_api_key?: string;
+          resend_enabled?: boolean;
+          resend_from_email?: string;
+          resend_from_name?: string;
+          resend_last_test_at?: string | null;
+          resend_last_test_message?: string | null;
+          resend_last_test_ok?: boolean | null;
+          resend_reply_to?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          category_routing?: Json;
+          created_at?: string;
+          default_provider?: "resend" | "postmark";
+          fallback_enabled?: boolean;
+          id?: number;
+          postmark_enabled?: boolean;
+          postmark_from_email?: string;
+          postmark_from_name?: string;
+          postmark_last_test_at?: string | null;
+          postmark_last_test_message?: string | null;
+          postmark_last_test_ok?: boolean | null;
+          postmark_message_stream?: string;
+          postmark_reply_to?: string;
+          postmark_server_token?: string;
+          resend_api_key?: string;
+          resend_enabled?: boolean;
+          resend_from_email?: string;
+          resend_from_name?: string;
+          resend_last_test_at?: string | null;
+          resend_last_test_message?: string | null;
+          resend_last_test_ok?: boolean | null;
+          resend_reply_to?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cms_smtp_settings_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       permissions: {
         Row: {
           code: string;
@@ -349,6 +509,8 @@ export type Database = {
           full_name: string;
           id: string;
           last_login_at: string | null;
+          mfa_bypass: boolean;
+          mfa_enabled: boolean;
           status: "invited" | "active" | "suspended" | "deactivated";
           updated_at: string;
         };
@@ -360,6 +522,8 @@ export type Database = {
           full_name?: string;
           id: string;
           last_login_at?: string | null;
+          mfa_bypass?: boolean;
+          mfa_enabled?: boolean;
           status?: "invited" | "active" | "suspended" | "deactivated";
           updated_at?: string;
         };
@@ -371,6 +535,8 @@ export type Database = {
           full_name?: string;
           id?: string;
           last_login_at?: string | null;
+          mfa_bypass?: boolean;
+          mfa_enabled?: boolean;
           status?: "invited" | "active" | "suspended" | "deactivated";
           updated_at?: string;
         };
@@ -546,6 +712,57 @@ export type Database = {
         };
         Returns: Json;
       };
+      admin_update_cms_smtp_provider: {
+        Args: {
+          p_api_key: string | null;
+          p_enabled: boolean;
+          p_from_email: string;
+          p_from_name: string;
+          p_message_stream: string;
+          p_provider: string;
+          p_reply_to: string;
+        };
+        Returns: Json;
+      };
+      admin_set_cms_smtp_default_provider: {
+        Args: {
+          p_apply_to_all?: boolean;
+          p_provider: string;
+        };
+        Returns: Json;
+      };
+      admin_assign_all_cms_smtp_categories: {
+        Args: {
+          p_provider: string;
+        };
+        Returns: Json;
+      };
+      admin_update_cms_smtp_category_routing: {
+        Args: {
+          p_fallback_enabled: boolean;
+          p_routing: Json;
+        };
+        Returns: Json;
+      };
+      admin_upsert_cms_email_template: {
+        Args: {
+          p_category: string;
+          p_html_body: string;
+          p_is_active: boolean;
+          p_name: string;
+          p_subject: string;
+          p_template_key: string;
+          p_text_body: string;
+        };
+        Returns: Json;
+      };
+      admin_reset_cms_email_template: {
+        Args: {
+          p_category: string;
+          p_template_key: string;
+        };
+        Returns: Json;
+      };
       admin_record_cms_media_connection_test: {
         Args: {
           p_message: string;
@@ -553,8 +770,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      admin_record_cms_smtp_connection_test: {
+        Args: {
+          p_message: string;
+          p_ok: boolean;
+          p_provider: string;
+        };
+        Returns: Json;
+      };
       admin_touch_cms_media_last_upload: {
         Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+      admin_write_cms_media_audit_log: {
+        Args: {
+          p_action: string;
+          p_metadata?: Json;
+          p_resource_id: string;
+        };
         Returns: undefined;
       };
       admin_provision_portal_user: {
@@ -577,6 +810,8 @@ export type Database = {
       admin_update_portal_user: {
         Args: {
           p_full_name: string;
+          p_mfa_bypass?: boolean;
+          p_mfa_enabled?: boolean;
           p_role_ids: string[];
           p_status: string;
           p_user_id: string;
@@ -638,6 +873,10 @@ export type Database = {
       get_current_user_permissions: {
         Args: Record<PropertyKey, never>;
         Returns: string[];
+      };
+      get_cms_auth_context: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
       };
       get_storefront_auth_context: {
         Args: Record<PropertyKey, never>;

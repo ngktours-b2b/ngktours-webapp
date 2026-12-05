@@ -1,0 +1,32 @@
+/* CMS dashboard shell — navigation progress indicator */
+
+@keyframes cms-nav-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(180%);
+  }
+  100% {
+    transform: translateX(420%);
+  }
+}
+
+.cms-nav-progress {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 35;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: rgb(37 99 235 / 0.12);
+}
+
+.cms-nav-progress__bar {
+  height: 100%;
+  width: 32%;
+  border-radius: 9999px;
+  background-color: #2563eb;
+  animation: cms-nav-progress 1.05s ease-in-out infinite;
+}

@@ -26,6 +26,11 @@ export type ServerEnv = {
   supabaseServiceRoleKey: string;
 };
 
+export type UpstashEnv = {
+  redisRestUrl: string;
+  redisRestToken: string;
+};
+
 function requireValue(name: string, value: string | undefined): string {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -101,4 +106,17 @@ export function getServerEnv(): ServerEnv {
       process.env.SUPABASE_SERVICE_ROLE_KEY,
     ),
   };
+}
+
+/**
+ * Optional Upstash Redis credentials for distributed rate limiting / OTP storage.
+ * Returns null when unset so local/dev can fall back to in-memory stores.
+ */
+export function getOptionalUpstashEnv(): UpstashEnv | null {
+  const redisRestUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const redisRestToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!redisRestUrl || !redisRestToken) {
+    return null;
+  }
+  return { redisRestUrl, redisRestToken };
 }

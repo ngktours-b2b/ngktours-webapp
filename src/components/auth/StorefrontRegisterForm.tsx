@@ -8,7 +8,7 @@ import {
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { MIN_STAFF_PASSWORD_LENGTH } from "@/lib/validation/cms";
 
-const INITIAL_STATE: StorefrontRegisterActionState = { error: null };
+const INITIAL_STATE: StorefrontRegisterActionState = { error: null, message: null };
 
 const fieldClassName =
   "h-11 w-full rounded-lg border border-slate-300 bg-white px-4 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs transition focus:border-blue-600 focus:outline-none focus:ring-3 focus:ring-blue-600/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
@@ -36,10 +36,19 @@ export function StorefrontRegisterForm({ returnTo = "/" }: StorefrontRegisterFor
           <span>{state.error}</span>
         </div>
       ) : null}
+      {state.message ? (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-sm text-emerald-800"
+        >
+          <MaterialIcon name="check_circle" className="mt-0.5 shrink-0 text-[18px] text-emerald-600" />
+          <span>{state.message}</span>
+        </div>
+      ) : null}
 
       <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-600">
-        Create a <strong>B2B Agent</strong> account to access the TMS agent portal when it launches.
-        TMS office staff accounts are created by NGK administrators.
+        Create a <strong>B2B Agent</strong> account. You must verify your email, then an NGK admin
+        must activate your account before you can sign in. MFA/OTP is enabled by default.
       </p>
 
       <div className="space-y-1.5">

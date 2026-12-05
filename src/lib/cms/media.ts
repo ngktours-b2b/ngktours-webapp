@@ -214,22 +214,23 @@ export async function loadMediaLibraryStats(
     source: "database_metadata",
   };
 
+  // Narrow ready-only columns instead of scanning every asset row/status in Node.
   const { data, error } = await supabase
     .from("cms_media_assets")
-    .select("file_size, media_kind, status");
+    .select("file_size, media_kind")
+    .eq("status", "ready");
 
   if (error) {
     return { stats: empty, migrationPending: true };
   }
 
   const rows = data ?? [];
-  const ready = rows.filter((row) => row.status === "ready");
 
   return {
     stats: {
-      totalRecords: ready.length,
-      totalBytes: ready.reduce((sum, row) => sum + Number(row.file_size || 0), 0),
-      imageCount: ready.filter((row) => row.media_kind === "image").length,
+      totalRecords: rows.length,
+      totalBytes: rows.reduce((sum, row) => sum + Number(row.file_size || 0), 0),
+      imageCount: rows.filter((row) => row.media_kind === "image").length,
       source: "database_metadata",
     },
     migrationPending: false,

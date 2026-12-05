@@ -1,10 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-const ALLOWED_NEXT_PATHS = new Set<string>(["/admin/reset-password", "/admin/login"]);
-const ALLOWED_OTP_TYPES = new Set<string>(["invite", "recovery"]);
+const ALLOWED_NEXT_PATHS = new Set<string>([
+  "/admin/reset-password",
+  "/admin/login",
+  "/login",
+  "/cmsadmin",
+]);
+const ALLOWED_OTP_TYPES = new Set<string>(["invite", "recovery", "signup", "email"]);
 
-type AllowedOtpType = "invite" | "recovery";
+type AllowedOtpType = "invite" | "recovery" | "signup" | "email";
 
 function resolveSafeNext(rawNext: string | null): string | null {
   if (rawNext === null || rawNext === "") {
@@ -30,7 +35,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
-      return NextResponse.redirect(new URL("/admin/login?error=invalid_link", url.origin));
+      return NextResponse.redirect(new URL("/login?error=invalid_link", url.origin));
+    }
+    // Email confirmation for B2B signup should not leave an active portal session.
+    if (safeNext === "/login") {
+      await supabase.auth.signOut();
+      return NextResponse.redirect(
+        new URL("/login?status=email_verified", url.origin),
+      );
     }
     return NextResponse.redirect(new URL(safeNext, url.origin));
   }
@@ -42,7 +54,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       type: otpType,
     });
     if (error) {
-      return NextResponse.redirect(new URL("/admin/login?error=invalid_link", url.origin));
+      return NextResponse.redirect(new URL("/login?error=invalid_link", url.origin));
+    }
+    if (safeNext === "/login" || otpType === "signup" || otpType === "email") {
+      await supabase.auth.signOut();
+      return NextResponse.redirect(
+        new URL("/login?status=email_verified", url.origin),
+      );
     }
     return NextResponse.redirect(new URL(safeNext, url.origin));
   }

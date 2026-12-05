@@ -1,8 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { DEFAULT_BRANDING } from "@/lib/brand";
+import { CMS_BRANDING_CACHE_TAG } from "@/lib/cms/branding";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   mapSafeAdminError,
@@ -234,6 +235,7 @@ export async function updateBrandingSettingsAction(
     };
   }
 
+  updateTag(CMS_BRANDING_CACHE_TAG);
   revalidatePath("/");
   revalidatePath("/cmsadmin/dashboard");
   revalidatePath("/cmsadmin/dashboard/content/branding");

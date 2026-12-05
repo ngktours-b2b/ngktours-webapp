@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { completePasswordLoginWithMfa } from "@/lib/auth/complete-password-login";
+import { clearMfaVerifiedState, requestClientIp } from "@/lib/auth/login-mfa";
 import { getVerifiedStaffContext } from "@/lib/auth/staff-auth";
+import { authRateLimitMessage, enforceRateLimit } from "@/lib/security/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { parseEmail, parsePassword } from "@/lib/validation/cms";
 
@@ -16,6 +19,16 @@ export async function signInStaffAction(
   _prevState: LoginActionState,
   formData: FormData,
 ): Promise<LoginActionState> {
+  const ip = await requestClientIp();
+  const rate = await enforceRateLimit({
+    key: `auth:admin-login:ip:${ip}`,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!rate.allowed) {
+    return { error: authRateLimitMessage(rate.retryAfterMs) };
+  }
+
   const emailRes = parseEmail(formData.get("email"));
   const passwordRes = parsePassword(formData.get("password"));
 
@@ -23,22 +36,47 @@ export async function signInStaffAction(
     return { error: "Please enter a valid email address and password." };
   }
 
+  const emailRate = await enforceRateLimit({
+    key: `auth:admin-login:email:${emailRes.data}`,
+    limit: 8,
+    windowMs: 60_000,
+  });
+  if (!emailRate.allowed) {
+    return { error: authRateLimitMessage(emailRate.retryAfterMs) };
+  }
+
   const supabase = await createSupabaseServerClient();
 
-  const { error: signInError } = await supabase.auth.signInWithPassword({
+  const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
     email: emailRes.data,
     password: passwordRes.data,
   });
 
-  if (signInError) {
+  if (signInError || !signInData.session || !signInData.user) {
     return { error: GENERIC_LOGIN_ERROR };
   }
 
-  // Server-validated identity + active staff profile + active role + dashboard.view check
   const staffContext = await getVerifiedStaffContext(supabase);
   if (!staffContext) {
     await supabase.auth.signOut();
     return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  const mfa = await completePasswordLoginWithMfa({
+    supabase,
+    userId: staffContext.userId,
+    email: staffContext.email,
+    fullName: staffContext.fullName,
+    accessToken: signInData.session.access_token,
+    portal: "admin",
+    nextPath: "/admin/login",
+  });
+
+  if (mfa.status === "mfa_email_failed") {
+    return { error: mfa.error };
+  }
+  if (mfa.status === "mfa_required") {
+    redirect("/auth/verify-otp");
   }
 
   revalidatePath("/admin/login");
@@ -47,6 +85,10 @@ export async function signInStaffAction(
 
 export async function signOutStaffAction(): Promise<void> {
   const supabase = await createSupabaseServerClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  await clearMfaVerifiedState(session?.user.id, session?.access_token);
   await supabase.auth.signOut();
   revalidatePath("/admin/login");
   redirect("/admin/login");

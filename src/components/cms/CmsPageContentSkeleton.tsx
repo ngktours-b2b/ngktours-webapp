@@ -22,7 +22,7 @@ export function CmsDashboardShellSkeleton() {
     <div className="flex min-h-screen w-full bg-slate-50">
       <aside className="hidden w-72 shrink-0 border-r border-slate-200 bg-white lg:block">
         <div className="flex h-16 items-center border-b border-slate-200 px-5">
-          <div className="h-7 w-28 animate-pulse rounded bg-slate-200" />
+          <div className="h-5 w-24 animate-pulse rounded bg-slate-200" />
         </div>
         <div className="space-y-3 px-4 py-5">
           <div className="h-9 animate-pulse rounded-lg bg-slate-100" />

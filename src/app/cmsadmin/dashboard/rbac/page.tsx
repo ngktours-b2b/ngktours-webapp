@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { RbacTabsClient } from "@/components/cms/RbacTabsClient";
 import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
-import { loadPortalRbacData } from "@/lib/cms/rbac-data";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { loadAllPortalRbacData } from "@/lib/cms/rbac-data";
+import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
 import type { PortalType } from "@/types/rbac";
 
 export const metadata: Metadata = {
@@ -39,25 +39,22 @@ export default async function RolesRbacPage({ searchParams }: RbacPageProps) {
   const params = await searchParams;
   const initialPortal = resolvePortal(params.portal);
 
-  const supabase = await createSupabaseServerClient();
-  const [cms, tms] = await Promise.all([
-    loadPortalRbacData(supabase, "cms"),
-    loadPortalRbacData(supabase, "tms"),
-  ]);
+  const supabase = await getCachedSupabaseServerClient();
+  const rbac = await loadAllPortalRbacData(supabase);
 
   return (
     <RbacTabsClient
       initialPortal={initialPortal}
       canManage={canManage}
       cms={{
-        roles: cms.roles,
-        permissions: cms.permissions,
-        migrationPending: cms.migrationPending,
+        roles: rbac.cms.roles,
+        permissions: rbac.cms.permissions,
+        migrationPending: rbac.migrationPending,
       }}
       tms={{
-        roles: tms.roles,
-        permissions: tms.permissions,
-        migrationPending: tms.migrationPending,
+        roles: rbac.tms.roles,
+        permissions: rbac.tms.permissions,
+        migrationPending: rbac.migrationPending,
       }}
     />
   );

@@ -5,7 +5,6 @@ import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import {
   canManageDatabaseSettings,
   getDatabaseEnvStatus,
-  testDatabaseConnection,
 } from "@/lib/cms/database-settings";
 
 export const metadata: Metadata = {
@@ -23,12 +22,13 @@ export default async function CmsDatabaseSettingsPage() {
     redirect("/cmsadmin/dashboard");
   }
 
-  const [envStatus, initialTest] = await Promise.all([
-    Promise.resolve(getDatabaseEnvStatus()),
-    testDatabaseConnection(),
-  ]);
-
+  // Env status is sync/local. Connection probing is deferred to the client
+  // (button / first paint) so this route does not block CMS navigation.
   return (
-    <DatabaseSettingsClient envStatus={envStatus} initialTest={initialTest} canManage />
+    <DatabaseSettingsClient
+      envStatus={getDatabaseEnvStatus()}
+      initialTest={null}
+      canManage
+    />
   );
 }

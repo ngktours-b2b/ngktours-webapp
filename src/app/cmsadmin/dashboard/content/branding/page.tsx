@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BrandingSettingsClient } from "@/components/cms/BrandingSettingsClient";
 import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
-import { getCachedBrandingSettings } from "@/lib/cms/branding";
+import { loadFreshBrandingSettings } from "@/lib/cms/branding";
 
 export const metadata: Metadata = {
   title: "Branding",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default async function CmsBrandingSettingsPage() {
   const [staff, brandingResult] = await Promise.all([
     getCachedVerifiedCmsContext(),
-    getCachedBrandingSettings(),
+    loadFreshBrandingSettings(),
   ]);
 
   if (!staff) {

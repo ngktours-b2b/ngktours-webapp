@@ -16,6 +16,9 @@ export const metadata: Metadata = {
 };
 
 async function MyAccountContent() {
+  const { enforceLoginMfaOrRedirect } = await import("@/lib/auth/requires-mfa");
+  await enforceLoginMfaOrRedirect();
+
   const supabase = await createSupabaseServerClient();
   const user = await getVerifiedStorefrontUserContext(supabase);
 

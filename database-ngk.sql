@@ -1,15 +1,15 @@
--- ============================================================================
+﻿-- ============================================================================
 -- NGK Tours - Canonical FULL Database Schema (database-ngk.sql)
 -- ============================================================================
 -- PURPOSE: Complete consolidated schema (source of truth for new/empty databases).
--- THREE-FILE WORKFLOW (always update ALL THREE on DB changes):
---   1) database-ngk.sql                              = FULL schema (this file)
---   2) database-ngk-patch.sql                        = SMALL latest incremental patch only
---   3) supabase/migrations/<timestamp>_<nn>_<name>.sql = versioned patch copy (always add)
+-- TWO-FILE WORKFLOW (always update BOTH on DB changes — no third copy):
+--   1) database-ngk.sql       = FULL schema (this file)
+--   2) database-ngk-patch.sql = SMALL latest incremental patch only (replace each time)
 -- STEPS:
 --   1. When a feature needs DB changes (add/change/remove), update THIS file.
 --   2. Replace database-ngk-patch.sql with that feature's incremental SQL.
---   3. Always add the same patch under supabase/migrations/ (never skip).
+--   3. Do NOT create a matching file under supabase/migrations/ for new work
+--      (that folder is legacy history only).
 --   4. For new/changed objects: use idempotent create/alter SQL.
 --   5. For removed features: add guarded DROP statements so orphaned tables and
 --      related objects (policies, functions, grants, seeds, storage) are deleted.
@@ -20,7 +20,6 @@
 --   - Prefer non-destructive create/alter for additive work.
 --   - Deliberate guarded drops are required when retiring a feature.
 --   - Contains zero credentials, API keys, or passwords.
---   - supabase/migrations/ is required versioned history, not the primary apply path.
 --   - Agents must notify in the task result whenever a schema update is required.
 -- ============================================================================
 
@@ -45,10 +44,18 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   status text NOT NULL DEFAULT 'active'
     CONSTRAINT profiles_status_chk
       CHECK (status IN ('invited', 'active', 'suspended', 'deactivated')),
+  mfa_enabled boolean NOT NULL DEFAULT true,
+  mfa_bypass boolean NOT NULL DEFAULT false,
   last_login_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Idempotent upgrade path for existing databases
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS mfa_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS mfa_bypass boolean NOT NULL DEFAULT false;
 
 CREATE UNIQUE INDEX IF NOT EXISTS profiles_email_lower_uidx
   ON public.profiles (lower(email));
@@ -1925,6 +1932,7 @@ VALUES
   ('cms.pages.manage', 'cms', 'cms', 'Manage CMS Pages', 'Create and update CMS landing and static pages.'),
   ('cms.content.manage', 'cms', 'cms', 'Manage CMS Content', 'Manage structured site content blocks and banners.'),
   ('cms.media.manage', 'cms', 'cms', 'Manage CMS Media', 'Upload, organize, and manage media assets.'),
+  ('cms.smtp.manage', 'cms', 'cms', 'Manage SMTP / Email', 'Configure Resend and Postmark credentials, default provider, and travel email category routing.'),
   ('cms.seo.manage', 'cms', 'cms', 'Manage SEO Metadata', 'Configure SEO metadata, canonical URLs, and OpenGraph tags.'),
   ('cms.navigation.manage', 'cms', 'cms', 'Manage Navigation', 'Manage header, footer, and category navigation menus.'),
   ('cms.blog.manage', 'cms', 'cms', 'Manage Blog', 'Author, publish, and moderate travel blog articles.'),
@@ -1954,6 +1962,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('super_admin', 'cms.pages.manage'),
     ('super_admin', 'cms.content.manage'),
     ('super_admin', 'cms.media.manage'),
+    ('super_admin', 'cms.smtp.manage'),
     ('super_admin', 'cms.seo.manage'),
     ('super_admin', 'cms.navigation.manage'),
     ('super_admin', 'cms.blog.manage'),
@@ -1965,7 +1974,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('super_admin', 'erp.reports.read'),
     ('super_admin', 'erp.records.manage'),
 
-    -- admin (17 permissions: excludes roles.manage and erp.records.manage)
+    -- admin (excludes roles.manage and erp.records.manage)
     ('admin', 'dashboard.view'),
     ('admin', 'users.read'),
     ('admin', 'users.manage'),
@@ -1974,6 +1983,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('admin', 'cms.pages.manage'),
     ('admin', 'cms.content.manage'),
     ('admin', 'cms.media.manage'),
+    ('admin', 'cms.smtp.manage'),
     ('admin', 'cms.seo.manage'),
     ('admin', 'cms.navigation.manage'),
     ('admin', 'cms.blog.manage'),
@@ -2305,6 +2315,8 @@ BEGIN
       AND NEW.account_type IS NOT DISTINCT FROM OLD.account_type
       AND NEW.status IS NOT DISTINCT FROM OLD.status
       AND NEW.last_login_at IS NOT DISTINCT FROM OLD.last_login_at
+      AND NEW.mfa_enabled IS NOT DISTINCT FROM OLD.mfa_enabled
+      AND NEW.mfa_bypass IS NOT DISTINCT FROM OLD.mfa_bypass
     ) THEN
       RAISE EXCEPTION 'Direct modification of profiles.email is prohibited'
         USING ERRCODE = '42501';
@@ -2331,6 +2343,12 @@ BEGIN
 
     IF NEW.last_login_at IS DISTINCT FROM OLD.last_login_at THEN
       RAISE EXCEPTION 'Direct modification of profiles.last_login_at is prohibited'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.mfa_enabled IS DISTINCT FROM OLD.mfa_enabled
+       OR NEW.mfa_bypass IS DISTINCT FROM OLD.mfa_bypass THEN
+      RAISE EXCEPTION 'Direct modification of MFA settings is prohibited'
         USING ERRCODE = '42501';
     END IF;
 
@@ -2684,7 +2702,9 @@ CREATE OR REPLACE FUNCTION public.admin_update_portal_user(
   p_user_id uuid,
   p_full_name text,
   p_status text,
-  p_role_ids uuid[]
+  p_role_ids uuid[],
+  p_mfa_enabled boolean DEFAULT true,
+  p_mfa_bypass boolean DEFAULT false
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -2702,6 +2722,8 @@ DECLARE
   v_role_scope text;
   v_role_active boolean;
   v_desired_ids uuid[];
+  v_mfa_enabled boolean;
+  v_mfa_bypass boolean;
 BEGIN
   v_actor_id := auth.uid();
   IF v_actor_id IS NULL THEN
@@ -2718,6 +2740,8 @@ BEGIN
   v_is_super_admin := public.current_user_is_super_admin();
   v_clean_name := pg_catalog.btrim(COALESCE(p_full_name, ''));
   v_desired_ids := COALESCE(p_role_ids, ARRAY[]::uuid[]);
+  v_mfa_enabled := COALESCE(p_mfa_enabled, true);
+  v_mfa_bypass := COALESCE(p_mfa_bypass, false);
 
   IF pg_catalog.char_length(v_clean_name) < 2 OR pg_catalog.char_length(v_clean_name) > 120 THEN
     RAISE EXCEPTION 'Full name must be between 2 and 120 characters' USING ERRCODE = '22023';
@@ -2725,6 +2749,10 @@ BEGIN
 
   IF p_status NOT IN ('invited', 'active', 'suspended', 'deactivated') THEN
     RAISE EXCEPTION 'Invalid account status' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_mfa_bypass AND NOT v_is_super_admin THEN
+    RAISE EXCEPTION 'Only Super Admin may enable MFA bypass' USING ERRCODE = '42501';
   END IF;
 
   SELECT p.account_type
@@ -2773,7 +2801,9 @@ BEGIN
 
   UPDATE public.profiles
      SET full_name = v_clean_name,
-         status = p_status
+         status = p_status,
+         mfa_enabled = v_mfa_enabled,
+         mfa_bypass = v_mfa_bypass
    WHERE id = p_user_id;
 
   -- Insert newly added roles
@@ -2787,9 +2817,24 @@ BEGIN
    WHERE user_id = p_user_id
      AND NOT (role_id = ANY(v_desired_ids));
 
+  PERFORM public.internal_write_audit_log(
+    v_actor_id,
+    NULL,
+    'cms.users.update',
+    'profiles',
+    p_user_id::text,
+    jsonb_build_object(
+      'status', p_status,
+      'mfa_enabled', v_mfa_enabled,
+      'mfa_bypass', v_mfa_bypass
+    )
+  );
+
   RETURN jsonb_build_object(
     'user_id', p_user_id,
-    'status', p_status
+    'status', p_status,
+    'mfa_enabled', v_mfa_enabled,
+    'mfa_bypass', v_mfa_bypass
   );
 END;
 $$;
@@ -2924,6 +2969,30 @@ BEGIN
 END;
 $$;
 
+-- Compatibility overload for callers that omit MFA args (defaults: MFA on, no bypass).
+CREATE OR REPLACE FUNCTION public.admin_update_portal_user(
+  p_user_id uuid,
+  p_full_name text,
+  p_status text,
+  p_role_ids uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  RETURN public.admin_update_portal_user(
+    p_user_id,
+    p_full_name,
+    p_status,
+    p_role_ids,
+    true,
+    false
+  );
+END;
+$$;
+
 -- ============================================================================
 -- 4. Least-Privilege Function Execute Grants
 -- ============================================================================
@@ -2931,6 +3000,7 @@ $$;
 REVOKE ALL ON FUNCTION
   public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[]),
+  public.admin_update_portal_user(uuid, text, text, uuid[], boolean, boolean),
   public.admin_create_portal_role(text, text, text, text, text, uuid[]),
   public.admin_replace_role_permissions(uuid, uuid[])
 FROM PUBLIC, anon, authenticated, service_role;
@@ -2938,6 +3008,7 @@ FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[]),
+  public.admin_update_portal_user(uuid, text, text, uuid[], boolean, boolean),
   public.admin_create_portal_role(text, text, text, text, text, uuid[]),
   public.admin_replace_role_permissions(uuid, uuid[])
 TO authenticated;
@@ -3056,13 +3127,107 @@ REVOKE ALL ON FUNCTION public.get_storefront_auth_context() FROM PUBLIC, anon, a
 GRANT EXECUTE ON FUNCTION public.get_storefront_auth_context() TO authenticated;
 
 -- ============================================================================
+-- SECTION: 13_CMS_AUTH_CONTEXT
+-- Latest incremental operator patch: database-ngk-patch.sql
+-- ============================================================================
+
+-- Single-roundtrip CMS auth gate used by /cmsadmin/dashboard layout + pages.
+CREATE OR REPLACE FUNCTION public.get_cms_auth_context()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_profile public.profiles%ROWTYPE;
+  v_role_slugs text[];
+  v_permissions text[];
+  v_has_cms_access boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT *
+    INTO v_profile
+    FROM public.profiles p
+   WHERE p.id = auth.uid();
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_profile.status IS DISTINCT FROM 'active' THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_profile.account_type IS DISTINCT FROM 'staff' THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT COALESCE(array_agg(r.slug ORDER BY r.slug), ARRAY[]::text[])
+    INTO v_role_slugs
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+   WHERE ur.user_id = v_profile.id
+     AND r.is_active = true;
+
+  IF v_role_slugs IS NULL OR pg_catalog.array_length(v_role_slugs, 1) IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT COALESCE(array_agg(DISTINCT perm.code ORDER BY perm.code), ARRAY[]::text[])
+    INTO v_permissions
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    INNER JOIN public.role_permissions rp ON rp.role_id = r.id
+    INNER JOIN public.permissions perm ON perm.id = rp.permission_id
+   WHERE ur.user_id = v_profile.id
+     AND r.is_active = true;
+
+  IF NOT ('dashboard.view' = ANY (COALESCE(v_permissions, ARRAY[]::text[]))) THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    WHERE ur.user_id = v_profile.id
+      AND r.is_active = true
+      AND (r.slug = 'super_admin' OR r.portal = 'cms')
+  )
+  INTO v_has_cms_access;
+
+  IF NOT v_has_cms_access THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'userId', v_profile.id,
+    'email', v_profile.email,
+    'fullName', v_profile.full_name,
+    'status', v_profile.status,
+    'accountType', v_profile.account_type,
+    'roleSlugs', to_jsonb(v_role_slugs),
+    'permissions', to_jsonb(COALESCE(v_permissions, ARRAY[]::text[]))
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_cms_auth_context() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_cms_auth_context() TO authenticated;
+
+-- ============================================================================
 -- SECTION: 08_SELF_REGISTER_B2B_AGENT
 -- Source: supabase/migrations/20261205000002_08_self_register_b2b_agent.sql
 -- ============================================================================
 
 -- Phase 3 Migration 08: Public B2B Agent self-registration RPC
 -- Used by storefront /login Register form via the server-only admin client.
--- Creates an active agent profile and assigns the system `b2b_agent` role.
+-- Creates an invited agent profile (pending email verify + admin activation)
+-- and assigns the system `b2b_agent` role. MFA defaults remain enabled.
 
 CREATE OR REPLACE FUNCTION public.self_register_b2b_agent(
   p_user_id uuid,
@@ -3105,17 +3270,34 @@ BEGIN
   UPDATE public.profiles
      SET full_name = v_clean_name,
          account_type = 'agent',
-         status = 'active'
+         status = 'invited',
+         mfa_enabled = true,
+         mfa_bypass = false
    WHERE id = p_user_id;
 
   INSERT INTO public.user_roles (user_id, role_id, assigned_by)
   VALUES (p_user_id, v_role_id, NULL)
   ON CONFLICT (user_id, role_id) DO NOTHING;
 
+  PERFORM public.internal_write_audit_log(
+    NULL,
+    NULL,
+    'auth.b2b_agent.self_register',
+    'profiles',
+    p_user_id::text,
+    jsonb_build_object(
+      'account_type', 'agent',
+      'status', 'invited',
+      'role_slug', 'b2b_agent'
+    )
+  );
+
   RETURN jsonb_build_object(
     'user_id', p_user_id,
     'account_type', 'agent',
-    'role_slug', 'b2b_agent'
+    'status', 'invited',
+    'role_slug', 'b2b_agent',
+    'mfa_enabled', true
   );
 END;
 $$;
@@ -3811,10 +3993,12 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_media_storage_settings(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_media_storage_settings%ROWTYPE;
+  v_actor_id uuid := auth.uid();
+  v_actor_email text;
 BEGIN
   IF NOT (
     public.current_user_is_super_admin()
@@ -3834,21 +4018,15 @@ BEGIN
   UPDATE public.cms_media_storage_settings
   SET max_upload_bytes = p_max_upload_bytes,
       allowed_mime_types = p_allowed_mime_types,
-      updated_by = auth.uid()
+      updated_by = v_actor_id
   WHERE id = 1
   RETURNING * INTO v_row;
 
-  INSERT INTO public.audit_logs (
-    actor_user_id,
-    actor_email,
-    action,
-    resource_type,
-    resource_id,
-    metadata
-  )
-  VALUES (
-    auth.uid(),
-    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = v_actor_id;
+
+  PERFORM public.internal_write_audit_log(
+    v_actor_id,
+    v_actor_email,
     'cms.media.storage_settings.update',
     'cms_media_storage_settings',
     '1',
@@ -3874,11 +4052,13 @@ CREATE OR REPLACE FUNCTION public.admin_record_cms_media_connection_test(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_media_storage_settings%ROWTYPE;
   v_message text := left(coalesce(p_message, ''), 500);
+  v_actor_id uuid := auth.uid();
+  v_actor_email text;
 BEGIN
   IF NOT (
     public.current_user_is_super_admin()
@@ -3891,21 +4071,15 @@ BEGIN
   SET last_connection_test_at = now(),
       last_connection_test_ok = p_ok,
       last_connection_test_message = NULLIF(v_message, ''),
-      updated_by = auth.uid()
+      updated_by = v_actor_id
   WHERE id = 1
   RETURNING * INTO v_row;
 
-  INSERT INTO public.audit_logs (
-    actor_user_id,
-    actor_email,
-    action,
-    resource_type,
-    resource_id,
-    metadata
-  )
-  VALUES (
-    auth.uid(),
-    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = v_actor_id;
+
+  PERFORM public.internal_write_audit_log(
+    v_actor_id,
+    v_actor_email,
     'cms.media.storage_settings.connection_test',
     'cms_media_storage_settings',
     '1',
@@ -3924,7 +4098,7 @@ CREATE OR REPLACE FUNCTION public.admin_touch_cms_media_last_upload()
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 BEGIN
   IF NOT (
@@ -3942,6 +4116,55 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.admin_write_cms_media_audit_log(
+  p_action text,
+  p_resource_id text,
+  p_metadata jsonb DEFAULT '{}'::jsonb
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_actor_email text;
+  v_action text := pg_catalog.btrim(COALESCE(p_action, ''));
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.media.manage')
+    OR public.current_user_has_permission('cms.content.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_action NOT IN (
+    'cms.media.upload',
+    'cms.media.update',
+    'cms.media.delete',
+    'cms.media.replace'
+  ) THEN
+    RAISE EXCEPTION 'invalid_media_audit_action' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = v_actor_id;
+
+  PERFORM public.internal_write_audit_log(
+    v_actor_id,
+    v_actor_email,
+    v_action,
+    'cms_media_assets',
+    NULLIF(pg_catalog.btrim(COALESCE(p_resource_id, '')), ''),
+    COALESCE(p_metadata, '{}'::jsonb)
+  );
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.admin_update_cms_media_storage_settings(integer, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_update_cms_media_storage_settings(integer, text[]) TO authenticated;
 
@@ -3950,3 +4173,762 @@ GRANT EXECUTE ON FUNCTION public.admin_record_cms_media_connection_test(boolean,
 
 REVOKE ALL ON FUNCTION public.admin_touch_cms_media_last_upload() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_touch_cms_media_last_upload() TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_write_cms_media_audit_log(text, text, jsonb)
+FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_write_cms_media_audit_log(text, text, jsonb) TO authenticated;
+
+-- ============================================================================
+
+-- ============================================================================
+-- SECTION: CMS SMTP SETTINGS (Resend + Postmark + 7-category routing)
+-- Latest incremental operator patch: database-ngk-patch.sql
+-- ============================================================================
+
+-- Phase 3: CMS SMTP / email provider settings with travel category routing.
+-- Secrets are RLS-restricted to cms.smtp.manage.
+
+-- ============================================================================
+-- 1. Ensure cms.smtp.manage permission mappings exist
+-- ============================================================================
+
+INSERT INTO public.permissions (code, module, portal, name, description)
+VALUES (
+  'cms.smtp.manage',
+  'cms',
+  'cms',
+  'Manage SMTP / Email',
+  'Configure Resend and Postmark credentials, default provider, and travel email category routing.'
+)
+ON CONFLICT (code) DO UPDATE
+  SET module = EXCLUDED.module,
+      portal = EXCLUDED.portal,
+      name = EXCLUDED.name,
+      description = EXCLUDED.description;
+
+WITH desired_mappings (role_slug, permission_code) AS (
+  VALUES
+    ('super_admin', 'cms.smtp.manage'),
+    ('admin', 'cms.smtp.manage')
+)
+INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
+SELECT r.id, p.id, NULL
+FROM desired_mappings dm
+INNER JOIN public.roles r ON r.slug = dm.role_slug
+INNER JOIN public.permissions p ON p.code = dm.permission_code
+ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- ============================================================================
+-- 2. Singleton SMTP settings table
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.cms_smtp_settings (
+  id smallint PRIMARY KEY DEFAULT 1
+    CONSTRAINT cms_smtp_settings_singleton_chk CHECK (id = 1),
+
+  resend_enabled boolean NOT NULL DEFAULT false,
+  resend_api_key text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_resend_api_key_chk
+      CHECK (char_length(resend_api_key) <= 500),
+  resend_from_email text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_resend_from_email_chk
+      CHECK (char_length(resend_from_email) <= 254),
+  resend_from_name text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_resend_from_name_chk
+      CHECK (char_length(resend_from_name) <= 120),
+  resend_reply_to text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_resend_reply_to_chk
+      CHECK (char_length(resend_reply_to) <= 254),
+  resend_last_test_at timestamptz,
+  resend_last_test_ok boolean,
+  resend_last_test_message text
+    CONSTRAINT cms_smtp_settings_resend_test_msg_chk
+      CHECK (resend_last_test_message IS NULL OR char_length(resend_last_test_message) <= 500),
+
+  postmark_enabled boolean NOT NULL DEFAULT false,
+  postmark_server_token text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_postmark_token_chk
+      CHECK (char_length(postmark_server_token) <= 500),
+  postmark_from_email text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_postmark_from_email_chk
+      CHECK (char_length(postmark_from_email) <= 254),
+  postmark_from_name text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_postmark_from_name_chk
+      CHECK (char_length(postmark_from_name) <= 120),
+  postmark_reply_to text NOT NULL DEFAULT ''
+    CONSTRAINT cms_smtp_settings_postmark_reply_to_chk
+      CHECK (char_length(postmark_reply_to) <= 254),
+  postmark_message_stream text NOT NULL DEFAULT 'outbound'
+    CONSTRAINT cms_smtp_settings_postmark_stream_chk
+      CHECK (char_length(btrim(postmark_message_stream)) BETWEEN 1 AND 80),
+  postmark_last_test_at timestamptz,
+  postmark_last_test_ok boolean,
+  postmark_last_test_message text
+    CONSTRAINT cms_smtp_settings_postmark_test_msg_chk
+      CHECK (postmark_last_test_message IS NULL OR char_length(postmark_last_test_message) <= 500),
+
+  default_provider text NOT NULL DEFAULT 'resend'
+    CONSTRAINT cms_smtp_settings_default_provider_chk
+      CHECK (default_provider IN ('resend', 'postmark')),
+  fallback_enabled boolean NOT NULL DEFAULT true,
+  category_routing jsonb NOT NULL DEFAULT '{
+    "otp_security":{"provider":"postmark","fromEmail":"","fromName":"","replyTo":""},
+    "booking_payment":{"provider":"resend","fromEmail":"","fromName":"","replyTo":""},
+    "visa_documents":{"provider":"resend","fromEmail":"","fromName":"","replyTo":""},
+    "trip_concierge":{"provider":"resend","fromEmail":"","fromName":"","replyTo":""},
+    "post_trip":{"provider":"resend","fromEmail":"","fromName":"","replyTo":""},
+    "marketing":{"provider":"postmark","fromEmail":"","fromName":"","replyTo":""},
+    "internal_ops":{"provider":"resend","fromEmail":"","fromName":"","replyTo":""}
+  }'::jsonb,
+
+  updated_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+DROP TRIGGER IF EXISTS cms_smtp_settings_set_updated_at ON public.cms_smtp_settings;
+CREATE TRIGGER cms_smtp_settings_set_updated_at
+  BEFORE UPDATE ON public.cms_smtp_settings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+INSERT INTO public.cms_smtp_settings (id)
+VALUES (1)
+ON CONFLICT (id) DO NOTHING;
+
+GRANT SELECT ON public.cms_smtp_settings TO authenticated;
+GRANT UPDATE ON public.cms_smtp_settings TO authenticated;
+
+ALTER TABLE public.cms_smtp_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS cms_smtp_settings_select_managers ON public.cms_smtp_settings;
+CREATE POLICY cms_smtp_settings_select_managers
+  ON public.cms_smtp_settings
+  FOR SELECT
+  TO authenticated
+  USING (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  );
+
+DROP POLICY IF EXISTS cms_smtp_settings_update_managers ON public.cms_smtp_settings;
+CREATE POLICY cms_smtp_settings_update_managers
+  ON public.cms_smtp_settings
+  FOR UPDATE
+  TO authenticated
+  USING (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  )
+  WITH CHECK (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  );
+
+-- ============================================================================
+-- 3. Helper RPCs
+-- ============================================================================
+
+DROP FUNCTION IF EXISTS public.admin_update_cms_smtp_provider(text, boolean, text, text, text, text, boolean, boolean);
+
+CREATE OR REPLACE FUNCTION public.admin_update_cms_smtp_provider(
+  p_provider text,
+  p_enabled boolean,
+  p_api_key text,
+  p_from_email text,
+  p_from_name text,
+  p_reply_to text,
+  p_message_stream text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row public.cms_smtp_settings%ROWTYPE;
+  v_provider text := lower(btrim(coalesce(p_provider, '')));
+  v_from_email text := lower(btrim(coalesce(p_from_email, '')));
+  v_from_name text := btrim(coalesce(p_from_name, ''));
+  v_reply_to text := lower(btrim(coalesce(p_reply_to, '')));
+  v_stream text := btrim(coalesce(NULLIF(p_message_stream, ''), 'outbound'));
+BEGIN
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_provider NOT IN ('resend', 'postmark') THEN
+    RAISE EXCEPTION 'invalid_provider' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_from_email) > 254 OR char_length(v_reply_to) > 254 THEN
+    RAISE EXCEPTION 'invalid_email' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_from_name) > 120 THEN
+    RAISE EXCEPTION 'invalid_from_name' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_stream) < 1 OR char_length(v_stream) > 80 THEN
+    RAISE EXCEPTION 'invalid_message_stream' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_api_key IS NOT NULL AND char_length(p_api_key) > 500 THEN
+    RAISE EXCEPTION 'invalid_api_key' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_row FROM public.cms_smtp_settings WHERE id = 1 FOR UPDATE;
+  IF NOT FOUND THEN
+    INSERT INTO public.cms_smtp_settings (id) VALUES (1);
+    SELECT * INTO v_row FROM public.cms_smtp_settings WHERE id = 1 FOR UPDATE;
+  END IF;
+
+  IF v_provider = 'resend' THEN
+    UPDATE public.cms_smtp_settings
+    SET resend_enabled = coalesce(p_enabled, false),
+        resend_api_key = CASE WHEN p_api_key IS NULL THEN resend_api_key ELSE p_api_key END,
+        resend_from_email = v_from_email,
+        resend_from_name = v_from_name,
+        resend_reply_to = v_reply_to,
+        updated_by = auth.uid()
+    WHERE id = 1
+    RETURNING * INTO v_row;
+  ELSE
+    UPDATE public.cms_smtp_settings
+    SET postmark_enabled = coalesce(p_enabled, false),
+        postmark_server_token = CASE WHEN p_api_key IS NULL THEN postmark_server_token ELSE p_api_key END,
+        postmark_from_email = v_from_email,
+        postmark_from_name = v_from_name,
+        postmark_reply_to = v_reply_to,
+        postmark_message_stream = v_stream,
+        updated_by = auth.uid()
+    WHERE id = 1
+    RETURNING * INTO v_row;
+  END IF;
+
+  INSERT INTO public.audit_logs (
+    actor_user_id, actor_email, action, resource_type, resource_id, metadata
+  )
+  VALUES (
+    auth.uid(),
+    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+    'cms.smtp.provider.update',
+    'cms_smtp_settings',
+    '1',
+    jsonb_build_object(
+      'provider', v_provider,
+      'enabled', coalesce(p_enabled, false),
+      'from_email', v_from_email,
+      'from_name', v_from_name,
+      'reply_to', v_reply_to,
+      'message_stream', CASE WHEN v_provider = 'postmark' THEN v_stream ELSE NULL END,
+      'api_key_updated', p_api_key IS NOT NULL
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'provider', v_provider,
+    'default_provider', v_row.default_provider,
+    'updated_at', v_row.updated_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_assign_all_cms_smtp_categories(
+  p_provider text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row public.cms_smtp_settings%ROWTYPE;
+  v_provider text := lower(btrim(coalesce(p_provider, '')));
+  v_routing jsonb;
+  v_key text;
+  v_entry jsonb;
+BEGIN
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_provider NOT IN ('resend', 'postmark') THEN
+    RAISE EXCEPTION 'invalid_provider' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_row FROM public.cms_smtp_settings WHERE id = 1 FOR UPDATE;
+  IF NOT FOUND THEN
+    INSERT INTO public.cms_smtp_settings (id) VALUES (1);
+    SELECT * INTO v_row FROM public.cms_smtp_settings WHERE id = 1 FOR UPDATE;
+  END IF;
+
+  v_routing := coalesce(v_row.category_routing, '{}'::jsonb);
+
+  FOREACH v_key IN ARRAY ARRAY[
+    'otp_security', 'booking_payment', 'visa_documents', 'trip_concierge',
+    'post_trip', 'marketing', 'internal_ops'
+  ]
+  LOOP
+    v_entry := coalesce(
+      v_routing -> v_key,
+      '{"provider":"resend","fromEmail":"","fromName":"","replyTo":""}'::jsonb
+    );
+    v_routing := jsonb_set(
+      v_routing,
+      ARRAY[v_key],
+      jsonb_build_object(
+        'provider', v_provider,
+        'fromEmail', coalesce(v_entry ->> 'fromEmail', ''),
+        'fromName', coalesce(v_entry ->> 'fromName', ''),
+        'replyTo', coalesce(v_entry ->> 'replyTo', '')
+      ),
+      true
+    );
+  END LOOP;
+
+  UPDATE public.cms_smtp_settings
+  SET category_routing = v_routing,
+      updated_by = auth.uid()
+  WHERE id = 1
+  RETURNING * INTO v_row;
+
+  INSERT INTO public.audit_logs (
+    actor_user_id, actor_email, action, resource_type, resource_id, metadata
+  )
+  VALUES (
+    auth.uid(),
+    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+    'cms.smtp.category_routing.assign_all',
+    'cms_smtp_settings',
+    '1',
+    jsonb_build_object('provider', v_provider)
+  );
+
+  RETURN jsonb_build_object(
+    'provider', v_provider,
+    'category_routing', v_row.category_routing,
+    'updated_at', v_row.updated_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_update_cms_smtp_category_routing(
+  p_routing jsonb,
+  p_fallback_enabled boolean
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row public.cms_smtp_settings%ROWTYPE;
+  v_required text[] := ARRAY[
+    'otp_security', 'booking_payment', 'visa_documents', 'trip_concierge',
+    'post_trip', 'marketing', 'internal_ops'
+  ];
+  v_key text;
+  v_entry jsonb;
+  v_provider text;
+  v_from_email text;
+  v_from_name text;
+  v_reply_to text;
+  v_normalized jsonb := '{}'::jsonb;
+BEGIN
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_routing IS NULL OR jsonb_typeof(p_routing) <> 'object' THEN
+    RAISE EXCEPTION 'invalid_routing' USING ERRCODE = '22023';
+  END IF;
+
+  FOREACH v_key IN ARRAY v_required
+  LOOP
+    v_entry := p_routing -> v_key;
+    IF v_entry IS NULL OR jsonb_typeof(v_entry) <> 'object' THEN
+      RAISE EXCEPTION 'invalid_routing_category' USING ERRCODE = '22023';
+    END IF;
+
+    v_provider := lower(btrim(coalesce(v_entry ->> 'provider', 'default')));
+    IF v_provider NOT IN ('resend', 'postmark') THEN
+      RAISE EXCEPTION 'invalid_routing_provider' USING ERRCODE = '22023';
+    END IF;
+
+    v_from_email := lower(btrim(coalesce(v_entry ->> 'fromEmail', '')));
+    v_from_name := btrim(coalesce(v_entry ->> 'fromName', ''));
+    v_reply_to := lower(btrim(coalesce(v_entry ->> 'replyTo', '')));
+
+    IF char_length(v_from_email) > 254 OR char_length(v_reply_to) > 254 THEN
+      RAISE EXCEPTION 'invalid_routing_email' USING ERRCODE = '22023';
+    END IF;
+    IF char_length(v_from_name) > 120 THEN
+      RAISE EXCEPTION 'invalid_routing_from_name' USING ERRCODE = '22023';
+    END IF;
+
+    v_normalized := v_normalized || jsonb_build_object(
+      v_key,
+      jsonb_build_object(
+        'provider', v_provider,
+        'fromEmail', v_from_email,
+        'fromName', v_from_name,
+        'replyTo', v_reply_to
+      )
+    );
+  END LOOP;
+
+  UPDATE public.cms_smtp_settings
+  SET category_routing = v_normalized,
+      fallback_enabled = coalesce(p_fallback_enabled, true),
+      updated_by = auth.uid()
+  WHERE id = 1
+  RETURNING * INTO v_row;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'smtp_settings_missing' USING ERRCODE = 'P0002';
+  END IF;
+
+  INSERT INTO public.audit_logs (
+    actor_user_id, actor_email, action, resource_type, resource_id, metadata
+  )
+  VALUES (
+    auth.uid(),
+    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+    'cms.smtp.category_routing.update',
+    'cms_smtp_settings',
+    '1',
+    jsonb_build_object(
+      'fallback_enabled', coalesce(p_fallback_enabled, true),
+      'category_routing', v_normalized
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'fallback_enabled', v_row.fallback_enabled,
+    'category_routing', v_row.category_routing,
+    'updated_at', v_row.updated_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_record_cms_smtp_connection_test(
+  p_provider text,
+  p_ok boolean,
+  p_message text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row public.cms_smtp_settings%ROWTYPE;
+  v_provider text := lower(btrim(coalesce(p_provider, '')));
+  v_message text := left(coalesce(p_message, ''), 500);
+BEGIN
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_provider NOT IN ('resend', 'postmark') THEN
+    RAISE EXCEPTION 'invalid_provider' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_provider = 'resend' THEN
+    UPDATE public.cms_smtp_settings
+    SET resend_last_test_at = now(),
+        resend_last_test_ok = p_ok,
+        resend_last_test_message = NULLIF(v_message, ''),
+        updated_by = auth.uid()
+    WHERE id = 1
+    RETURNING * INTO v_row;
+  ELSE
+    UPDATE public.cms_smtp_settings
+    SET postmark_last_test_at = now(),
+        postmark_last_test_ok = p_ok,
+        postmark_last_test_message = NULLIF(v_message, ''),
+        updated_by = auth.uid()
+    WHERE id = 1
+    RETURNING * INTO v_row;
+  END IF;
+
+  INSERT INTO public.audit_logs (
+    actor_user_id, actor_email, action, resource_type, resource_id, metadata
+  )
+  VALUES (
+    auth.uid(),
+    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+    'cms.smtp.connection_test',
+    'cms_smtp_settings',
+    '1',
+    jsonb_build_object('provider', v_provider, 'ok', p_ok, 'message', v_message)
+  );
+
+  RETURN jsonb_build_object(
+    'provider', v_provider,
+    'ok', p_ok,
+    'message', v_message
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_update_cms_smtp_provider(text, boolean, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_update_cms_smtp_provider(text, boolean, text, text, text, text, text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_assign_all_cms_smtp_categories(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_assign_all_cms_smtp_categories(text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_update_cms_smtp_category_routing(jsonb, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_update_cms_smtp_category_routing(jsonb, boolean) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_record_cms_smtp_connection_test(text, boolean, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_record_cms_smtp_connection_test(text, boolean, text) TO authenticated;
+
+-- ============================================================================
+-- SECTION: CMS EMAIL TEMPLATES (per SMTP category operations)
+-- Latest incremental operator patch: database-ngk-patch.sql
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.cms_email_templates (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  category text NOT NULL
+    CONSTRAINT cms_email_templates_category_chk
+      CHECK (category IN (
+        'otp_security',
+        'booking_payment',
+        'visa_documents',
+        'trip_concierge',
+        'post_trip',
+        'marketing',
+        'internal_ops'
+      )),
+  template_key text NOT NULL
+    CONSTRAINT cms_email_templates_key_chk
+      CHECK (
+        template_key ~ '^[a-z][a-z0-9_]{1,62}$'
+        AND char_length(template_key) BETWEEN 2 AND 64
+      ),
+  name text NOT NULL
+    CONSTRAINT cms_email_templates_name_chk
+      CHECK (char_length(btrim(name)) BETWEEN 2 AND 120),
+  subject text NOT NULL
+    CONSTRAINT cms_email_templates_subject_chk
+      CHECK (char_length(btrim(subject)) BETWEEN 1 AND 300),
+  html_body text NOT NULL
+    CONSTRAINT cms_email_templates_html_chk
+      CHECK (char_length(html_body) BETWEEN 1 AND 200000),
+  text_body text NOT NULL DEFAULT ''
+    CONSTRAINT cms_email_templates_text_chk
+      CHECK (char_length(text_body) <= 100000),
+  is_active boolean NOT NULL DEFAULT true,
+  updated_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT cms_email_templates_category_key_uq UNIQUE (category, template_key)
+);
+
+CREATE INDEX IF NOT EXISTS cms_email_templates_category_idx
+  ON public.cms_email_templates (category, is_active);
+
+DROP TRIGGER IF EXISTS cms_email_templates_set_updated_at ON public.cms_email_templates;
+CREATE TRIGGER cms_email_templates_set_updated_at
+  BEFORE UPDATE ON public.cms_email_templates
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+GRANT SELECT ON public.cms_email_templates TO authenticated;
+GRANT INSERT, UPDATE ON public.cms_email_templates TO authenticated;
+
+ALTER TABLE public.cms_email_templates ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS cms_email_templates_select_managers ON public.cms_email_templates;
+CREATE POLICY cms_email_templates_select_managers
+  ON public.cms_email_templates
+  FOR SELECT
+  TO authenticated
+  USING (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  );
+
+DROP POLICY IF EXISTS cms_email_templates_write_managers ON public.cms_email_templates;
+CREATE POLICY cms_email_templates_write_managers
+  ON public.cms_email_templates
+  FOR ALL
+  TO authenticated
+  USING (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  )
+  WITH CHECK (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  );
+
+CREATE OR REPLACE FUNCTION public.admin_upsert_cms_email_template(
+  p_category text,
+  p_template_key text,
+  p_name text,
+  p_subject text,
+  p_html_body text,
+  p_text_body text,
+  p_is_active boolean
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row public.cms_email_templates%ROWTYPE;
+  v_category text := lower(btrim(coalesce(p_category, '')));
+  v_key text := lower(btrim(coalesce(p_template_key, '')));
+  v_name text := btrim(coalesce(p_name, ''));
+  v_subject text := btrim(coalesce(p_subject, ''));
+  v_html text := coalesce(p_html_body, '');
+  v_text text := coalesce(p_text_body, '');
+BEGIN
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_category NOT IN (
+    'otp_security', 'booking_payment', 'visa_documents', 'trip_concierge',
+    'post_trip', 'marketing', 'internal_ops'
+  ) THEN
+    RAISE EXCEPTION 'invalid_category' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_key !~ '^[a-z][a-z0-9_]{1,62}$' THEN
+    RAISE EXCEPTION 'invalid_template_key' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_name) < 2 OR char_length(v_name) > 120 THEN
+    RAISE EXCEPTION 'invalid_name' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_subject) < 1 OR char_length(v_subject) > 300 THEN
+    RAISE EXCEPTION 'invalid_subject' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_html) < 1 OR char_length(v_html) > 200000 THEN
+    RAISE EXCEPTION 'invalid_html_body' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_text) > 100000 THEN
+    RAISE EXCEPTION 'invalid_text_body' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.cms_email_templates (
+    category, template_key, name, subject, html_body, text_body, is_active, updated_by
+  )
+  VALUES (
+    v_category, v_key, v_name, v_subject, v_html, v_text, coalesce(p_is_active, true), auth.uid()
+  )
+  ON CONFLICT (category, template_key) DO UPDATE
+    SET name = EXCLUDED.name,
+        subject = EXCLUDED.subject,
+        html_body = EXCLUDED.html_body,
+        text_body = EXCLUDED.text_body,
+        is_active = EXCLUDED.is_active,
+        updated_by = auth.uid()
+  RETURNING * INTO v_row;
+
+  INSERT INTO public.audit_logs (
+    actor_user_id, actor_email, action, resource_type, resource_id, metadata
+  )
+  VALUES (
+    auth.uid(),
+    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+    'cms.smtp.email_template.upsert',
+    'cms_email_templates',
+    v_row.id::text,
+    jsonb_build_object(
+      'category', v_category,
+      'template_key', v_key,
+      'name', v_name,
+      'is_active', coalesce(p_is_active, true)
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'category', v_row.category,
+    'template_key', v_row.template_key,
+    'updated_at', v_row.updated_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_reset_cms_email_template(
+  p_category text,
+  p_template_key text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_category text := lower(btrim(coalesce(p_category, '')));
+  v_key text := lower(btrim(coalesce(p_template_key, '')));
+  v_deleted integer := 0;
+BEGIN
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.smtp.manage')
+  ) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.cms_email_templates
+  WHERE category = v_category
+    AND template_key = v_key;
+
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+
+  INSERT INTO public.audit_logs (
+    actor_user_id, actor_email, action, resource_type, resource_id, metadata
+  )
+  VALUES (
+    auth.uid(),
+    (SELECT email FROM public.profiles WHERE id = auth.uid()),
+    'cms.smtp.email_template.reset',
+    'cms_email_templates',
+    v_category || ':' || v_key,
+    jsonb_build_object(
+      'category', v_category,
+      'template_key', v_key,
+      'deleted', v_deleted > 0
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'category', v_category,
+    'template_key', v_key,
+    'reset', true
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_upsert_cms_email_template(text, text, text, text, text, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_upsert_cms_email_template(text, text, text, text, text, text, boolean) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_reset_cms_email_template(text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_reset_cms_email_template(text, text) TO authenticated;

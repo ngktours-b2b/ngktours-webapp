@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { UsersManagementClient } from "@/components/cms/UsersManagementClient";
 import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { loadUsersDirectory } from "@/lib/cms/rbac-data";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "User Management",
@@ -27,7 +27,7 @@ export default async function CmsUsersManagementPage() {
     redirect("/cmsadmin/dashboard");
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getCachedSupabaseServerClient();
   const { users, cmsRoles, tmsRoles, migrationPending } = await loadUsersDirectory(supabase);
 
   return (

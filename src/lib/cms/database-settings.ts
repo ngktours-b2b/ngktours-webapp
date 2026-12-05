@@ -49,6 +49,16 @@ const SCHEMA_PROBES: { id: string; label: string; table: string }[] = [
     label: "CMS media storage settings",
     table: "cms_media_storage_settings",
   },
+  {
+    id: "cms_smtp_settings",
+    label: "CMS SMTP settings",
+    table: "cms_smtp_settings",
+  },
+  {
+    id: "cms_email_templates",
+    label: "CMS email templates",
+    table: "cms_email_templates",
+  },
 ];
 
 export function canManageDatabaseSettings(

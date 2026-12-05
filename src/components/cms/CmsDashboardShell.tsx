@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, useTransition, type MouseEvent, type ReactNode } from "react";
 import { signOutCmsAction } from "@/app/cmsadmin/actions";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { DEFAULT_BRANDING } from "@/lib/brand";
@@ -71,6 +71,11 @@ const SETTINGS_SUBMENU: SubNavItem[] = [
     requiredAnyPermissions: ["users.manage", "roles.manage", "cms.content.manage"],
   },
   {
+    label: "SMTP / Email",
+    href: "/cmsadmin/dashboard/settings/smtp",
+    requiredAnyPermissions: ["cms.smtp.manage"],
+  },
+  {
     label: "Storage Settings",
     href: "/cmsadmin/dashboard/settings/media-storage",
     requiredAnyPermissions: ["cms.media.manage", "cms.content.manage"],
@@ -124,6 +129,9 @@ function getHeaderTitle(pathname: string): string {
   if (pathname.startsWith("/cmsadmin/dashboard/settings/database")) {
     return "Database Settings";
   }
+  if (pathname.startsWith("/cmsadmin/dashboard/settings/smtp")) {
+    return "SMTP / Email";
+  }
   if (pathname.startsWith("/cmsadmin/dashboard/settings/media-storage")) {
     return "Storage Settings";
   }
@@ -144,6 +152,8 @@ export function CmsDashboardShell({
   children,
 }: CmsDashboardShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [isNavTransitionPending, startNavTransition] = useTransition();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
@@ -157,26 +167,35 @@ export function CmsDashboardShell({
   const [cmsContentExpanded, setCmsContentExpanded] = useState(isInCmsContent);
   const [settingsExpanded, setSettingsExpanded] = useState(isInSettings);
 
-  const beginNav = (href: string) => {
-    // Dashboard home must match exactly; other items may match nested paths.
-    const alreadyThere =
-      href === "/cmsadmin/dashboard"
-        ? pathname === href
-        : pathname === href || pathname.startsWith(`${href}/`);
-    if (alreadyThere) {
+  const isRouteActive = (href: string) =>
+    href === "/cmsadmin/dashboard"
+      ? pathname === href
+      : pathname === href || pathname.startsWith(`${href}/`);
+
+  const prefetchNav = (href: string) => {
+    if (!isRouteActive(href)) {
+      router.prefetch(href);
+    }
+  };
+
+  const navigateTo = (href: string, event?: MouseEvent<HTMLAnchorElement>) => {
+    if (isRouteActive(href)) {
+      event?.preventDefault();
       setMobileMenuOpen(false);
       return;
     }
+
+    // Drive navigation through a transition so pending UI lasts until the RSC page settles.
+    event?.preventDefault();
     setPendingHref(href);
     setMobileMenuOpen(false);
+    startNavTransition(() => {
+      router.push(href);
+    });
   };
 
-  // Clear the spinner once the destination route is active (no effect/setState needed).
-  const isNavPending = (href: string) =>
-    pendingHref === href &&
-    !(href === "/cmsadmin/dashboard"
-      ? pathname === href
-      : pathname === href || pathname.startsWith(`${href}/`));
+  const isPageLoading = isNavTransitionPending && pendingHref !== null;
+  const isNavPending = (href: string) => isPageLoading && pendingHref === href;
 
   const displayName = staff.fullName.trim() || staff.email;
   const initials = getInitials(staff.fullName, staff.email);
@@ -196,14 +215,7 @@ export function CmsDashboardShell({
     hasAnyPermission(staff, item.requiredAnyPermissions),
   );
 
-  const isActiveLink = (href: string) => {
-    if (href === "/cmsadmin/dashboard") {
-      return pathname === href;
-    }
-    return pathname === href || pathname.startsWith(`${href}/`);
-  };
-
-  const isDashboardActive = isActiveLink("/cmsadmin/dashboard");
+  const isDashboardActive = isRouteActive("/cmsadmin/dashboard");
   const userSubmenuOpen = userMgmtExpanded || isInUserManagement;
   const cmsContentSubmenuOpen = cmsContentExpanded || isInCmsContent;
   const settingsSubmenuOpen = settingsExpanded || isInSettings;
@@ -214,18 +226,18 @@ export function CmsDashboardShell({
         <Link
           href="/cmsadmin/dashboard"
           className="flex items-center gap-2.5"
-          onClick={() => setMobileMenuOpen(false)}
+          onClick={(event) => navigateTo("/cmsadmin/dashboard", event)}
         >
           <Image
             src={cmsLogo}
             alt={brandName}
-            width={132}
-            height={30}
-            className="h-7 w-auto"
+            width={96}
+            height={22}
+            className="h-5 w-auto max-h-5 max-w-[7.5rem] object-contain object-left"
             priority
             unoptimized
           />
-          <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
+          <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700">
             CMS
           </span>
         </Link>
@@ -252,7 +264,9 @@ export function CmsDashboardShell({
                 prefetch
                 aria-current={isDashboardActive ? "page" : undefined}
                 aria-busy={isNavPending("/cmsadmin/dashboard") || undefined}
-                onClick={() => beginNav("/cmsadmin/dashboard")}
+                onMouseEnter={() => prefetchNav("/cmsadmin/dashboard")}
+                onFocus={() => prefetchNav("/cmsadmin/dashboard")}
+                onClick={(event) => navigateTo("/cmsadmin/dashboard", event)}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
                   isDashboardActive || isNavPending("/cmsadmin/dashboard")
                     ? "bg-blue-50 font-semibold text-blue-700"
@@ -300,7 +314,7 @@ export function CmsDashboardShell({
                 {userSubmenuOpen ? (
                   <ul className="mt-1 space-y-1 pl-9">
                     {visibleUserSubmenu.map((sub) => {
-                      const active = isActiveLink(sub.href);
+                      const active = isRouteActive(sub.href);
                       const pending = isNavPending(sub.href);
                       return (
                         <li key={sub.href}>
@@ -309,7 +323,9 @@ export function CmsDashboardShell({
                             prefetch
                             aria-current={active ? "page" : undefined}
                             aria-busy={pending || undefined}
-                            onClick={() => beginNav(sub.href)}
+                            onMouseEnter={() => prefetchNav(sub.href)}
+                            onFocus={() => prefetchNav(sub.href)}
+                            onClick={(event) => navigateTo(sub.href, event)}
                             className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm transition ${
                               active || pending
                                 ? "bg-blue-50 font-semibold text-blue-700"
@@ -355,7 +371,7 @@ export function CmsDashboardShell({
                 {cmsContentSubmenuOpen ? (
                   <ul className="mt-1 space-y-1 pl-9">
                     {visibleCmsContentSubmenu.map((sub) => {
-                      const active = isActiveLink(sub.href);
+                      const active = isRouteActive(sub.href);
                       const pending = isNavPending(sub.href);
                       return (
                         <li key={sub.href}>
@@ -364,7 +380,9 @@ export function CmsDashboardShell({
                             prefetch
                             aria-current={active ? "page" : undefined}
                             aria-busy={pending || undefined}
-                            onClick={() => beginNav(sub.href)}
+                            onMouseEnter={() => prefetchNav(sub.href)}
+                            onFocus={() => prefetchNav(sub.href)}
+                            onClick={(event) => navigateTo(sub.href, event)}
                             className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm transition ${
                               active || pending
                                 ? "bg-blue-50 font-semibold text-blue-700"
@@ -413,7 +431,7 @@ export function CmsDashboardShell({
                       Media & Storage
                     </li>
                     {visibleSettingsSubmenu.map((sub) => {
-                      const active = isActiveLink(sub.href);
+                      const active = isRouteActive(sub.href);
                       const pending = isNavPending(sub.href);
                       return (
                         <li key={sub.href}>
@@ -422,7 +440,9 @@ export function CmsDashboardShell({
                             prefetch
                             aria-current={active ? "page" : undefined}
                             aria-busy={pending || undefined}
-                            onClick={() => beginNav(sub.href)}
+                            onMouseEnter={() => prefetchNav(sub.href)}
+                            onFocus={() => prefetchNav(sub.href)}
+                            onClick={(event) => navigateTo(sub.href, event)}
                             className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm transition ${
                               active || pending
                                 ? "bg-blue-50 font-semibold text-blue-700"
@@ -503,7 +523,13 @@ export function CmsDashboardShell({
       ) : null}
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {isPageLoading ? (
+          <div className="cms-nav-progress" role="progressbar" aria-label="Loading page" aria-busy="true">
+            <div className="cms-nav-progress__bar" />
+          </div>
+        ) : null}
+
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <button
@@ -514,11 +540,8 @@ export function CmsDashboardShell({
             >
               <MaterialIcon name="menu" className="text-[22px]" />
             </button>
-            <span className="flex items-center gap-2 text-sm font-semibold text-slate-900 sm:text-base">
+            <span className="text-sm font-semibold text-slate-900 sm:text-base">
               {getHeaderTitle(pathname)}
-              {pendingHref ? (
-                <CmsNavSpinner className="border-slate-200 border-t-blue-600" />
-              ) : null}
             </span>
           </div>
 

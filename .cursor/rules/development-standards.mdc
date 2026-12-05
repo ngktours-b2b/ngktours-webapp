@@ -109,21 +109,31 @@ alwaysApply: true
 - Preserve immutable/auditable booking and payment history; avoid destructive overwrites of completed records.
 - Apply consistent server-side validation and structured error handling across all persistence operations.
 
-### Schema update workflow (`database-ngk.sql` + `database-ngk-patch.sql` + `supabase/migrations/`)
+### Schema update workflow (`database-ngk.sql` + `database-ngk-patch.sql` only)
 
-Always maintain **all three** schema artifacts whenever a feature needs database changes (add, change, or remove):
+Always maintain **exactly two** schema files whenever a feature needs database changes (add, change, or remove):
 
 1. **`database-ngk.sql`** — FULL consolidated schema (complete source of truth for a new/empty database).
 2. **`database-ngk-patch.sql`** — SMALL incremental patch containing **only** the SQL for the latest feature change. Replace this file’s contents on every DB change so the operator can apply just the delta.
-3. **`supabase/migrations/<timestamp>_<nn>_<name>.sql`** — versioned copy of that same patch. **Always add** a new migration file for every DB change; never skip this folder.
+
+Do **not** create a third copy under `supabase/migrations/` for new DB work. Existing files in that folder are legacy history only.
 
 Workflow rules:
-- Whenever a feature adds/changes tables, columns, RLS, functions/RPCs, grants, seeds, or storage bucket DDL, update the matching section in `database-ngk.sql`, replace `database-ngk-patch.sql` with that feature’s incremental SQL, **and** add the same patch under `supabase/migrations/`.
-- Whenever a feature is **removed**, update `database-ngk.sql` with guarded drops for orphaned objects, replace `database-ngk-patch.sql` with those drop/cleanup statements, and add a matching migration file under `supabase/migrations/` so the live Supabase database can be cleaned up.
+- Whenever a feature adds/changes tables, columns, RLS, functions/RPCs, grants, seeds, or storage bucket DDL, update the matching section in `database-ngk.sql` and replace `database-ngk-patch.sql` with that feature’s incremental SQL.
+- Whenever a feature is **removed**, update `database-ngk.sql` with guarded drops for orphaned objects and replace `database-ngk-patch.sql` with those drop/cleanup statements.
 - Prefer additive/idempotent create/alter statements for new work (`IF NOT EXISTS`, `ON CONFLICT`, `CREATE OR REPLACE`, guarded `DROP POLICY IF EXISTS` + recreate). Use deliberate, guarded drops only when removing a retired feature. Never put credentials or secrets in these files.
 - Also update `src/types/database.types.ts` (and related permission/type seeds in app code) so TypeScript stays aligned with the schema after both additions and removals.
-- **Operator apply path**: run `database-ngk-patch.sql` in the **Supabase SQL Editor** for an existing database. Use full `database-ngk.sql` only when bootstrapping a new empty database. `supabase/migrations/` is required versioned history, not the primary operator apply path.
-- **Mandatory task reporting**: if the task changed any DB objects, the final result **must** explicitly notify that a schema update is required and name the files (`database-ngk.sql`, `database-ngk-patch.sql`, and the new `supabase/migrations/...` file).
+- **Operator apply path**: run `database-ngk-patch.sql` in the **Supabase SQL Editor** for an existing database. Use full `database-ngk.sql` only when bootstrapping a new empty database.
+- **Mandatory task reporting**: if the task changed any DB objects, the final result **must** explicitly notify that a schema update is required and name the two files (`database-ngk.sql` and `database-ngk-patch.sql`).
+
+### CMS / TMS RBAC permission checkboxes (mandatory with every feature)
+
+Whenever a CMS, TMS, or admin feature is **added or removed**, keep Roles & RBAC (`/cmsadmin/dashboard/rbac`) in sync so Super Admin / Admin can always update who may use that feature:
+
+- **Add feature**: create a dedicated permission code; seed `permissions` + `role_permissions` (at least `super_admin`, usually `admin`) in both schema files; add the code to `PERMISSION_CODES` in `src/types/rbac.ts`; enforce it on routes, Server Actions, and CMS nav; verify it shows as a checkbox in the RBAC UI (permissions are DB-driven via `loadPortalRbacData()`).
+- **Remove feature**: remove the permission seed/mappings from both schema files, remove it from `PERMISSION_CODES` and all guards/nav, and include cleanup SQL in the patch.
+- Do not ship gated features that only Super Admin can use by hardcoding role checks unless the capability is true break-glass system governance.
+- In the task final report, name the new/removed permission code(s) and remind the operator to apply `database-ngk-patch.sql` so the RBAC checkboxes update in the live database.
 
 ## API & Supplier Integration
 
@@ -167,4 +177,4 @@ At the end of every task, concisely report:
 - Exact files created, modified, or deleted (and confirm if no application source files were touched when doing documentation/config work).
 - Commands executed (`npm run lint`, `npm run build`, etc.) and their results unless its manadatory to do to see the new change.
 - Any remaining risks, follow-ups, or unverified areas.
-- **If the task changed the database**: explicitly notify that a schema update is required. Name all three artifacts (`database-ngk.sql`, `database-ngk-patch.sql`, and the new `supabase/migrations/...` file) and tell the operator to run `database-ngk-patch.sql` in the Supabase SQL Editor.
+- **If the task changed the database**: explicitly notify that a schema update is required. Name the two artifacts (`database-ngk.sql` and `database-ngk-patch.sql`) and tell the operator to run `database-ngk-patch.sql` in the Supabase SQL Editor.

@@ -10,6 +10,9 @@ export const metadata: Metadata = {
 };
 
 async function AgentDashboardContent() {
+  const { enforceLoginMfaOrRedirect } = await import("@/lib/auth/requires-mfa");
+  await enforceLoginMfaOrRedirect();
+
   const supabase = await createSupabaseServerClient();
   const user = await getVerifiedStorefrontUserContext(supabase);
 

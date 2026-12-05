@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import type { VerifiedStaffContext, VerifiedStorefrontUser } from "@/types/rbac";
 
@@ -117,15 +117,81 @@ export async function getVerifiedSuperAdminContext(
   return staff;
 }
 
+function isNonEmptyStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function parseAuthContextPayload(
+  raw: unknown,
+  allowedAccountTypes: ReadonlyArray<"staff" | "agent">,
+): VerifiedStorefrontUser | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const data = raw as Record<string, unknown>;
+  const userId = typeof data.userId === "string" ? data.userId : "";
+  const email = typeof data.email === "string" ? data.email : "";
+  const fullName = typeof data.fullName === "string" ? data.fullName : "";
+  const status = data.status;
+  const accountType = data.accountType;
+  const roleSlugs = data.roleSlugs;
+  const permissions = data.permissions;
+
+  if (!userId || !email) {
+    return null;
+  }
+  if (status !== "active") {
+    return null;
+  }
+  if (accountType !== "staff" && accountType !== "agent") {
+    return null;
+  }
+  if (!allowedAccountTypes.includes(accountType)) {
+    return null;
+  }
+  if (!isNonEmptyStringArray(roleSlugs) || roleSlugs.length === 0) {
+    return null;
+  }
+  if (!isNonEmptyStringArray(permissions)) {
+    return null;
+  }
+
+  return {
+    userId,
+    email,
+    fullName,
+    status: "active",
+    accountType,
+    roleSlugs,
+    permissions,
+  };
+}
+
+function parseStorefrontAuthContext(raw: unknown): VerifiedStorefrontUser | null {
+  return parseAuthContextPayload(raw, ["staff", "agent"]);
+}
+
+function parseCmsAuthContext(raw: unknown): VerifiedStaffContext | null {
+  const parsed = parseAuthContextPayload(raw, ["staff"]);
+  if (!parsed || parsed.accountType !== "staff") {
+    return null;
+  }
+  return {
+    userId: parsed.userId,
+    email: parsed.email,
+    fullName: parsed.fullName,
+    status: "active",
+    accountType: "staff",
+    roleSlugs: parsed.roleSlugs,
+    permissions: parsed.permissions,
+  };
+}
+
 /**
- * CMS Portal gate: allows Super Admin and active CMS staff users (those with
- * an active `portal = 'cms'` role and `dashboard.view`). Rejects TMS-only
- * office staff, B2B agents, and customers.
- *
- * Falls back safely to `current_user_is_super_admin()` if Migration 05 has
- * not yet been applied to the database.
+ * Legacy multi-query CMS gate (used only when Migration 13 RPC is unavailable).
  */
-export async function getVerifiedCmsContext(
+async function getVerifiedCmsContextLegacy(
   supabase: SupabaseClient<Database>,
 ): Promise<VerifiedStaffContext | null> {
   const staff = await getVerifiedStaffContext(supabase);
@@ -150,60 +216,54 @@ export async function getVerifiedCmsContext(
 }
 
 /**
+ * CMS Portal gate: allows Super Admin and active CMS staff users (those with
+ * an active `portal = 'cms'` role and `dashboard.view`). Rejects TMS-only
+ * office staff, B2B agents, and customers.
+ *
+ * Prefers single-roundtrip `get_cms_auth_context()` (Migration 13). Falls back
+ * to the legacy multi-query path when that RPC is not yet applied.
+ */
+export async function getVerifiedCmsContext(
+  supabase: SupabaseClient<Database>,
+): Promise<VerifiedStaffContext | null> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return null;
+  }
+
+  const { data, error } = await supabase.rpc("get_cms_auth_context");
+  if (!error) {
+    return parseCmsAuthContext(data);
+  }
+
+  const message = (error.message ?? "").toLowerCase();
+  const missingRpc =
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    message.includes("get_cms_auth_context") ||
+    message.includes("could not find the function");
+
+  if (missingRpc) {
+    return getVerifiedCmsContextLegacy(supabase);
+  }
+
+  return null;
+}
+
+/**
  * Request-memoized CMS auth check. Layout + page can call this safely without
  * repeating getUser/profile/roles/permission round-trips in the same render.
  */
 export const getCachedVerifiedCmsContext = cache(
   async (): Promise<VerifiedStaffContext | null> => {
-    const supabase = await createSupabaseServerClient();
+    const supabase = await getCachedSupabaseServerClient();
     return getVerifiedCmsContext(supabase);
   },
 );
-
-function isNonEmptyStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function parseStorefrontAuthContext(raw: unknown): VerifiedStorefrontUser | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return null;
-  }
-
-  const data = raw as Record<string, unknown>;
-  const userId = typeof data.userId === "string" ? data.userId : "";
-  const email = typeof data.email === "string" ? data.email : "";
-  const fullName = typeof data.fullName === "string" ? data.fullName : "";
-  const status = data.status;
-  const accountType = data.accountType;
-  const roleSlugs = data.roleSlugs;
-  const permissions = data.permissions;
-
-  if (!userId || !email) {
-    return null;
-  }
-  if (status !== "active") {
-    return null;
-  }
-  if (accountType !== "staff" && accountType !== "agent") {
-    return null;
-  }
-  if (!isNonEmptyStringArray(roleSlugs) || roleSlugs.length === 0) {
-    return null;
-  }
-  if (!isNonEmptyStringArray(permissions)) {
-    return null;
-  }
-
-  return {
-    userId,
-    email,
-    fullName,
-    status: "active",
-    accountType,
-    roleSlugs,
-    permissions,
-  };
-}
 
 /**
  * Storefront TMS gate: verifies the caller is an active staff or B2B agent user

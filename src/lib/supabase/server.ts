@@ -3,6 +3,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { getOptionalSupabasePublicEnv, getSupabasePublicEnv } from "@/lib/env";
 import type { Database } from "@/types/database.types";
 
@@ -36,6 +37,11 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient<Datab
     },
   });
 }
+
+/**
+ * Request-memoized SSR client so layout + page share one cookie/client setup.
+ */
+export const getCachedSupabaseServerClient = cache(createSupabaseServerClient);
 
 /**
  * Same as createSupabaseServerClient(), but returns null when Supabase public env

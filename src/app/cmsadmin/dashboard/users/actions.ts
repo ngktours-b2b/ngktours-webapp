@@ -129,11 +129,26 @@ export async function updatePortalUserAction(
   });
   if (!roleIdsRes.ok) return { ok: false, message: null, error: roleIdsRes.error };
 
+  const mfaEnabledRaw = formData.get("mfaEnabled");
+  const mfaBypassRaw = formData.get("mfaBypass");
+  const mfaEnabled = mfaEnabledRaw === "on" || mfaEnabledRaw === "true";
+  const mfaBypass = mfaBypassRaw === "on" || mfaBypassRaw === "true";
+
+  if (mfaBypass && !actor.roleSlugs.includes("super_admin")) {
+    return {
+      ok: false,
+      message: null,
+      error: "Only Super Admin may enable MFA bypass.",
+    };
+  }
+
   const { error: rpcError } = await supabase.rpc("admin_update_portal_user", {
     p_user_id: userIdRes.data,
     p_full_name: fullNameRes.data,
     p_status: statusRes.data,
     p_role_ids: roleIdsRes.data,
+    p_mfa_enabled: mfaEnabled,
+    p_mfa_bypass: mfaBypass,
   });
 
   if (rpcError) {
