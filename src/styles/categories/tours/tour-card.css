@@ -18,8 +18,6 @@
   transition:
     transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.3s ease;
-  animation: fc-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(var(--n, 0) * 60ms);
 }
 
 .tour-card:hover,

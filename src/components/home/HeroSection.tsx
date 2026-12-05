@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { searchTabs, type SearchTabId } from "@/data/mock/nav";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { HeroBackground } from "./HeroBackground";
@@ -28,10 +28,14 @@ const panels: Record<SearchTabId, React.ComponentType> = {
   rail: RailSearchPanel,
 };
 
+type Indicator = { x: number; w: number };
+
 export function HeroSection() {
   const [activeTab, setActiveTab] = useState<SearchTabId>("tours");
   const [loaded, setLoaded] = useState<Partial<Record<SearchTabId, boolean>>>({ tours: true });
-  const [indicator, setIndicator] = useState({ x: 0, w: 112 });
+  const [indicator, setIndicator] = useState<Indicator>({ x: 0, w: 0 });
+  const [tabsReady, setTabsReady] = useState(false);
+  const [indMotion, setIndMotion] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -39,39 +43,57 @@ export function HeroSection() {
     setLoaded((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
   }, []);
 
-  const measure = useCallback(() => {
-    const btn = btnRefs.current[activeTab];
+  const measureTab = useCallback((tabId: SearchTabId): Indicator | null => {
+    const btn = btnRefs.current[tabId];
     const box = tabsRef.current;
-    if (!btn || !box) return;
+    if (!btn || !box) return null;
     const boxRect = box.getBoundingClientRect();
     const btnRect = btn.getBoundingClientRect();
-    setIndicator({ x: btnRect.left - boxRect.left + box.scrollLeft, w: btnRect.width });
-  }, [activeTab]);
+    if (btnRect.width < 1) return null;
+    return { x: btnRect.left - boxRect.left + box.scrollLeft, w: btnRect.width };
+  }, []);
 
-  useLayoutEffect(() => {
-    measure();
-    const id = requestAnimationFrame(() => measure());
-    return () => cancelAnimationFrame(id);
-  }, [measure]);
+  // One silent measure after first paint — no font race, no multi-pass reveals.
+  useEffect(() => {
+    let frame = 0;
+    frame = requestAnimationFrame(() => {
+      const next = measureTab("tours");
+      if (!next) return;
+      setIndicator(next);
+      setTabsReady(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [measureTab]);
 
   useEffect(() => {
-    const btn = btnRefs.current[activeTab];
-    btn?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-  }, [activeTab]);
-
-  useEffect(() => {
-    const onResize = () => measure();
+    if (!tabsReady) return;
+    const onResize = () => {
+      const next = measureTab(activeTab);
+      if (next) setIndicator(next);
+    };
     window.addEventListener("resize", onResize);
-    document.fonts?.ready.then(() => measure()).catch(() => undefined);
     const box = tabsRef.current;
-    box?.addEventListener("scroll", measure, { passive: true });
-    const t = window.setTimeout(measure, 50);
+    box?.addEventListener("scroll", onResize, { passive: true });
     return () => {
       window.removeEventListener("resize", onResize);
-      box?.removeEventListener("scroll", measure);
-      window.clearTimeout(t);
+      box?.removeEventListener("scroll", onResize);
     };
-  }, [measure]);
+  }, [tabsReady, activeTab, measureTab]);
+
+  const selectTab = (id: SearchTabId) => {
+    if (id !== activeTab) {
+      setIndMotion(true);
+      btnRefs.current[id]?.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+      const next = measureTab(id);
+      if (next) setIndicator(next);
+    }
+    setActiveTab(id);
+    loadSearch(id);
+  };
 
   const ActivePanel = panels[activeTab];
   const tabIndex = searchTabs.findIndex((t) => t.id === activeTab);
@@ -110,11 +132,15 @@ export function HeroSection() {
 
         <div className="hr-tabs-row">
           <div className="hr-tabs-box">
-            <div className="hr-tabs is-compact is-measured" role="tablist" ref={tabsRef}>
+            <div
+              className={`hr-tabs is-compact is-measured${indMotion ? " is-ind-motion" : ""}`}
+              role="tablist"
+              ref={tabsRef}
+            >
               <span
-                className={`hr-tab-ind ${tabIndex < 0 ? "is-off" : ""} ${tabIndex <= 0 ? "no-start" : ""} ${
-                  tabIndex >= searchTabs.length - 1 ? "no-end" : ""
-                }`}
+                className={`hr-tab-ind ${!tabsReady || tabIndex < 0 ? "is-off" : ""} ${
+                  tabIndex <= 0 ? "no-start" : ""
+                } ${tabIndex >= searchTabs.length - 1 ? "no-end" : ""}`}
                 style={{ ["--x" as string]: `${indicator.x}px`, ["--w" as string]: `${indicator.w}px` }}
                 aria-hidden
               >
@@ -131,10 +157,7 @@ export function HeroSection() {
                   ref={(el) => {
                     btnRefs.current[tab.id] = el;
                   }}
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    loadSearch(tab.id);
-                  }}
+                  onClick={() => selectTab(tab.id)}
                   onMouseEnter={() => loadSearch(tab.id)}
                   onFocus={() => loadSearch(tab.id)}
                 >
@@ -147,7 +170,7 @@ export function HeroSection() {
             </div>
           </div>
 
-          <button type="button" className="hr-ai" onClick={() => setActiveTab("tours")}>
+          <button type="button" className="hr-ai" onClick={() => selectTab("tours")}>
             <span className="hr-ai-icon">
               <MaterialIcon name="auto_awesome" />
             </span>
@@ -159,14 +182,16 @@ export function HeroSection() {
           </button>
         </div>
 
-        <div className={`hr-card${tabIndex <= 0 ? " is-flush-start" : ""}`}>
+        <div
+          className={`hr-card${tabIndex <= 0 ? " is-flush-start" : ""}${indMotion ? " is-tab-switched" : ""}`}
+        >
           {searchTabs.map((tab) => {
             const Panel = panels[tab.id];
             const isActive = activeTab === tab.id;
             if (!loaded[tab.id] && !isActive) return null;
             return (
               <div key={tab.id} className={`hr-panel ${isActive ? "is-active" : ""}`} role="tabpanel" hidden={!isActive}>
-                {isActive ? <Panel /> : loaded[tab.id] ? <Panel /> : null}
+                {isActive || loaded[tab.id] ? <Panel /> : null}
               </div>
             );
           })}

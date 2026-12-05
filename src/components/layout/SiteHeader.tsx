@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { signOutStorefrontAction } from "@/app/(public)/login/actions";
 import { currencies, languages, productLinks } from "@/data/mock/nav";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
@@ -15,6 +15,7 @@ import {
 } from "@/lib/auth/storefront-paths";
 import { DEFAULT_BRANDING } from "@/lib/brand";
 import type { BrandingSettings } from "@/types/branding";
+import { useSiteChrome } from "./site-chrome-context";
 
 type SiteHeaderProps = {
   branding?: Pick<BrandingSettings, "brandName" | "logoHeaderPath">;
@@ -24,6 +25,31 @@ type SiteHeaderProps = {
   /** Desktop sign-in destination (includes optional ?next= return path). */
   signInHref?: string;
 };
+
+const SCROLL_SCROLLED_PX = 24;
+
+function subscribeScroll(onStoreChange: () => void) {
+  window.addEventListener("scroll", onStoreChange, { passive: true });
+  return () => window.removeEventListener("scroll", onStoreChange);
+}
+
+function getScrolledSnapshot() {
+  return window.scrollY > SCROLL_SCROLLED_PX;
+}
+
+function getScrolledServerSnapshot() {
+  return false;
+}
+
+/** True after the first client paint so header chrome transitions never run on reload sync. */
+function useChromeReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return ready;
+}
 
 function useClickOutside(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -49,9 +75,10 @@ export function SiteHeader({
   branding = DEFAULT_BRANDING,
   onFindBooking,
   onMobileSignIn,
-  signInHref = "/login",
+  signInHref,
 }: SiteHeaderProps) {
   const pathname = usePathname();
+  const chrome = useSiteChrome();
   const { count: cartCount } = useCart();
   const { user } = useStorefrontAuth();
   const signedIn = Boolean(user);
@@ -60,10 +87,18 @@ export function SiteHeader({
   const accountLabel = user?.fullName.trim() || user?.email || "Account";
   const dashboardHref = user ? getStorefrontDashboardPath(user.accountType) : "/dashboard";
   const dashboardLabel = user ? getStorefrontDashboardLabel(user.accountType) : "Dashboard";
+  const resolvedFindBooking = onFindBooking ?? chrome?.openFindBooking;
+  const resolvedMobileSignIn = onMobileSignIn ?? chrome?.openMobileSignIn;
+  const resolvedSignInHref = signInHref ?? chrome?.signInHref ?? "/login";
 
   /** Overlay only on photo-hero pages so funnel content sits below the header. */
   const overlay = pathname === "/" || pathname === "/tours" || pathname === "/transfers";
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = useSyncExternalStore(
+    subscribeScroll,
+    getScrolledSnapshot,
+    getScrolledServerSnapshot,
+  );
+  const chromeReady = useChromeReady();
   const [mobile, setMobile] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
@@ -85,13 +120,6 @@ export function SiteHeader({
     setMobile(false);
     setMobileSection("");
   };
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   useEffect(() => {
     if (!mobile) return;
@@ -118,6 +146,7 @@ export function SiteHeader({
     overlay ? "is-overlay" : "",
     scrolled ? "is-scrolled" : "",
     mobile ? "is-open" : "",
+    chromeReady ? "is-ready" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -200,7 +229,7 @@ export function SiteHeader({
             </div>
           </div>
 
-          <button type="button" className="hd-link" onClick={onFindBooking}>
+          <button type="button" className="hd-link" onClick={resolvedFindBooking}>
             <MaterialIcon name="search" className="hd-icon !text-[20px]" />
             <span>Find Booking</span>
           </button>
@@ -302,7 +331,7 @@ export function SiteHeader({
               </div>
             </div>
           ) : (
-            <Link href={signInHref} className="btn hd-account-btn hd-desktop">
+            <Link href={resolvedSignInHref} className="btn hd-account-btn hd-desktop">
               <MaterialIcon name="login" className="hd-icon !text-[18px]" />
               <span>Sign in</span>
             </Link>
@@ -379,7 +408,7 @@ export function SiteHeader({
             className="hd-menu-item"
             onClick={() => {
               closeMobile();
-              onFindBooking?.();
+              resolvedFindBooking?.();
             }}
           >
             <MaterialIcon name="search" className="!text-[20px]" />
@@ -477,7 +506,7 @@ export function SiteHeader({
               className="btn w-full"
               onClick={() => {
                 closeMobile();
-                onMobileSignIn?.();
+                resolvedMobileSignIn?.();
               }}
             >
               Sign in

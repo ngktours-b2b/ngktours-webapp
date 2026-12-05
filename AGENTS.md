@@ -118,7 +118,7 @@ npm run recover:super-admin   # Local CLI: break-glass Super Admin recovery (--c
 - **Unified Cart & Checkout**: `/cart`, `/checkout/travellers`, `/checkout/payment`
 - **Invoices**: `/invoice/[code]` (unified cart checkout), `/invoice/tours/[code]`, `/invoice/NGK-hotels/[code]`, `/invoice/transfers/[code]`
 - **Staff Bootstrap Auth (Phase 2)**: `/auth/callback`, `/admin/login`, `/admin/reset-password`
-- **CMS Administration**: `/cmsadmin` (staff login), `/cmsadmin/dashboard` (protected CMS shell), `/cmsadmin/dashboard/users`, `/cmsadmin/dashboard/rbac`, `/cmsadmin/dashboard/content/branding`, `/cmsadmin/dashboard/settings/media-storage`, `/cmsadmin/dashboard/settings/media-gallery`
+- **CMS Administration**: `/cmsadmin` (staff login), `/cmsadmin/dashboard` (protected CMS shell), `/cmsadmin/dashboard/users`, `/cmsadmin/dashboard/rbac`, `/cmsadmin/dashboard/content/branding`, `/cmsadmin/dashboard/settings/database`, `/cmsadmin/dashboard/settings/media-storage`, `/cmsadmin/dashboard/settings/media-gallery`
 - **Storefront TMS Login (Phase 3)**: `/login` (TMS staff & B2B agent sign-in), `/myaccount` (signed-in profile), `/dashboard` (NGK staff dashboard placeholder), `/agent-dashboard` (B2B agent dashboard placeholder)
 
 ### Home-Only / Not Yet Routed Categories

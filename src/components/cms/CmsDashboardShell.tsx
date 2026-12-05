@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { signOutCmsAction } from "@/app/cmsadmin/actions";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { DEFAULT_BRANDING } from "@/lib/brand";
@@ -65,6 +65,12 @@ const CMS_CONTENT_SUBMENU: SubNavItem[] = [
 
 const SETTINGS_SUBMENU: SubNavItem[] = [
   {
+    label: "Database",
+    href: "/cmsadmin/dashboard/settings/database",
+    // Super Admin / Admin only (enforced in page); keep visible for elevated staff.
+    requiredAnyPermissions: ["users.manage", "roles.manage", "cms.content.manage"],
+  },
+  {
     label: "Storage Settings",
     href: "/cmsadmin/dashboard/settings/media-storage",
     requiredAnyPermissions: ["cms.media.manage", "cms.content.manage"],
@@ -115,6 +121,9 @@ function getInitials(fullName: string, email: string): string {
 }
 
 function getHeaderTitle(pathname: string): string {
+  if (pathname.startsWith("/cmsadmin/dashboard/settings/database")) {
+    return "Database Settings";
+  }
   if (pathname.startsWith("/cmsadmin/dashboard/settings/media-storage")) {
     return "Storage Settings";
   }
@@ -148,10 +157,6 @@ export function CmsDashboardShell({
   const [cmsContentExpanded, setCmsContentExpanded] = useState(isInCmsContent);
   const [settingsExpanded, setSettingsExpanded] = useState(isInSettings);
 
-  useEffect(() => {
-    setPendingHref(null);
-  }, [pathname]);
-
   const beginNav = (href: string) => {
     // Dashboard home must match exactly; other items may match nested paths.
     const alreadyThere =
@@ -166,7 +171,12 @@ export function CmsDashboardShell({
     setMobileMenuOpen(false);
   };
 
-  const isNavPending = (href: string) => pendingHref === href;
+  // Clear the spinner once the destination route is active (no effect/setState needed).
+  const isNavPending = (href: string) =>
+    pendingHref === href &&
+    !(href === "/cmsadmin/dashboard"
+      ? pathname === href
+      : pathname === href || pathname.startsWith(`${href}/`));
 
   const displayName = staff.fullName.trim() || staff.email;
   const initials = getInitials(staff.fullName, staff.email);

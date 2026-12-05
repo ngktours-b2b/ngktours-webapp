@@ -8,8 +8,17 @@
   z-index:50;
   width:100%;
   height:var(--header-height);
-  border-bottom:var(--header-border-width) solid var(--header-border-color);
+  border-bottom:var(--header-border-width) solid var(--header-border-color)
+}
+
+/* Enable chrome transitions only after scroll state is synced on the client
+   so reload/hydration never animates overlay → scrolled (visible "jerk"). */
+.site-header.is-ready {
   transition:background-color .3s ease,border-color .3s ease,box-shadow .3s ease,color .3s ease
+}
+
+.site-header.is-ready .hd-logo img {
+  transition:filter .3s ease
 }
 
 @supports (background:color-mix(in srgb,red 50%,blue)) {
@@ -154,8 +163,7 @@
   height:32px;
   width:auto;
   max-width:100%;
-  object-fit:contain;
-  transition:filter .3s ease
+  object-fit:contain
 }
 
 @media (min-width:768px) {
@@ -447,6 +455,9 @@
   letter-spacing: normal;
   text-transform: none;
   display: inline-block;
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
   white-space: nowrap;
   word-wrap: normal;
   direction: ltr;

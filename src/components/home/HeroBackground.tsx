@@ -1,25 +1,30 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
-function subscribeNoop() {
-  return () => {};
+function subscribeScroll(onStoreChange: () => void) {
+  window.addEventListener("scroll", onStoreChange, { passive: true });
+  return () => window.removeEventListener("scroll", onStoreChange);
+}
+
+function getParallaxSnapshot() {
+  return Math.min(window.scrollY * 0.25, 120);
+}
+
+function getParallaxServerSnapshot() {
+  return 0;
 }
 
 export function HeroBackground() {
-  const ready = useSyncExternalStore(subscribeNoop, () => true, () => false);
-  const [parallax, setParallax] = useState(0);
-
-  useEffect(() => {
-    const onScroll = () => setParallax(Math.min(window.scrollY * 0.25, 120));
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  const parallax = useSyncExternalStore(
+    subscribeScroll,
+    getParallaxSnapshot,
+    getParallaxServerSnapshot,
+  );
 
   return (
-    <div className={`hr-bg ${ready ? "is-ready" : ""}`} aria-hidden>
+    <div className="hr-bg is-ready" aria-hidden>
       <div className="hr-bg-move" style={{ transform: `translate3d(0, ${parallax}px, 0)` }}>
         <Image
           src="/hero/hero-006-ff87da9011.png"

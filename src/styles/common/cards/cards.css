@@ -14,9 +14,7 @@
   text-decoration:none;
   cursor:pointer;
   outline:none;
-  transition:border-color .3s ease,box-shadow .3s ease;
-  animation:fc-in .5s cubic-bezier(.22,1,.36,1) both;
-  animation-delay:calc(var(--n,0)*60ms)
+  transition:border-color .3s ease,box-shadow .3s ease
 }
 
 .fc:hover,.fc:focus-visible {

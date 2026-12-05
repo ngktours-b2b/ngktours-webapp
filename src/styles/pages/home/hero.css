@@ -376,8 +376,12 @@
   inset-inline-start:auto;
   left:0;
   width:var(--w,var(--hr-tab-w));
-  transform:translateX(var(--x,0px));
-  transition:transform .25s ease-out,width .25s ease-out,opacity .15s ease
+  transform:translateX(var(--x,0px))
+}
+
+/* Pill motion only after a user tab change — never during the boot measure/reveal. */
+.hr-tabs.is-measured.is-ind-motion .hr-tab-ind {
+  transition:transform .25s ease-out,width .25s ease-out
 }
 
 .hr-tabs.is-compact {
@@ -591,6 +595,12 @@
   transform:none;
   filter:none;
   transition:opacity .25s var(--hr-ease),transform .25s var(--hr-ease),filter .25s var(--hr-ease),visibility 0s
+}
+
+/* First paint / reload: show the default panel instantly. Animate only after a user tab change. */
+.hr-card:not(.is-tab-switched) .hr-panel,
+.hr-card:not(.is-tab-switched) .hr-panel.is-active {
+  transition:none
 }
 
 .hr-panel-ai {
@@ -975,20 +985,9 @@
   }
 }
 
+/* No staggered enter fades on home — they read as the page loading multiple times. */
 .hr-head,.hr-tabs-row,.hr-card,.hr-shortcuts-row {
-  animation:hr-enter .6s cubic-bezier(.16,1,.3,1) both
-}
-
-.hr-tabs-row {
-  animation-delay:.07s
-}
-
-.hr-card {
-  animation-delay:.13s
-}
-
-.hr-shortcuts-row {
-  animation-delay:.2s
+  animation:none
 }
 
 @keyframes hr-enter {
