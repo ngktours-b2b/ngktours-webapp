@@ -13,6 +13,8 @@ export type BrandingSettings = {
   logoHeaderFreeHeightPx: number | null;
   /** Transparent overlay header (hero pages before scroll). Prefer light artwork. */
   logoHeaderOverlayPath: string;
+  logoHeaderOverlaySize: BrandingLogoSize;
+  logoHeaderOverlayFreeHeightPx: number | null;
   logoFooterPath: string;
   logoFooterSize: BrandingLogoSize;
   logoFooterFreeHeightPx: number | null;

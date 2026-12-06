@@ -50,7 +50,12 @@ function formatBrandingUpdatedAt(iso: string): string {
   );
 }
 
-type LogoSizeField = "logo_header" | "logo_footer" | "logo_cms" | "logo_mark";
+type LogoSizeField =
+  | "logo_header"
+  | "logo_header_overlay"
+  | "logo_footer"
+  | "logo_cms"
+  | "logo_mark";
 
 type LogoFieldConfig = {
   slot: BrandingLogoSlot;
@@ -59,8 +64,6 @@ type LogoFieldConfig = {
   appearsOn: string[];
   previewClass: string;
   sizeField?: LogoSizeField;
-  /** When true, size is shared with another slot and controls are not rendered here. */
-  hideSizeControls?: boolean;
   defaultSize: BrandingLogoSize;
   defaultFreeHeight: number | null;
 };
@@ -69,19 +72,17 @@ const LOGO_FIELDS: LogoFieldConfig[] = [
   {
     slot: "logo_header_overlay_path",
     label: "Header logo (transparent / overlay)",
-    help: "Shown on photo-hero pages before scroll (transparent header). Prefer a light / white logo. Uses the same display size as the solid header logo.",
+    help: "Shown on photo-hero pages before scroll (transparent header). Prefer a light / white logo.",
     appearsOn: ["Home, Tours & Transfers heroes", "Transparent header (before scroll)"],
     previewClass: "bg-slate-900",
-    /** Preview uses shared header size; controls live on the solid header slot only. */
-    sizeField: "logo_header",
-    hideSizeControls: true,
+    sizeField: "logo_header_overlay",
     defaultSize: "md",
     defaultFreeHeight: null,
   },
   {
     slot: "logo_header_path",
     label: "Header logo (with background)",
-    help: "Shown after scroll and on solid white headers. Prefer a dark / full-color logo. Display size applies to both header logos.",
+    help: "Shown after scroll and on solid white headers. Prefer a dark / full-color logo.",
     appearsOn: ["Scrolled header", "Solid white header pages"],
     previewClass: "bg-white",
     sizeField: "logo_header",
@@ -155,6 +156,11 @@ function sizeForSlot(
       return {
         size: branding.logoHeaderSize,
         freeHeightPx: branding.logoHeaderFreeHeightPx,
+      };
+    case "logo_header_overlay":
+      return {
+        size: branding.logoHeaderOverlaySize,
+        freeHeightPx: branding.logoHeaderOverlayFreeHeightPx,
       };
     case "logo_footer":
       return {
@@ -318,7 +324,7 @@ function LogoSlotEditor({
         <div className="min-w-0 flex-1 space-y-3">
           <input type="hidden" name={config.slot} value={pathValue} />
 
-          {config.sizeField && !config.hideSizeControls ? (
+          {config.sizeField ? (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label

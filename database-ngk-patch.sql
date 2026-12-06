@@ -1,15 +1,22 @@
 -- ============================================================================
 -- NGK Tours - LATEST SCHEMA PATCH (operator apply file)
 -- ============================================================================
--- Current patch: Dual storefront header logos
---   - logo_header_path          = solid header (scrolled / light background)
---   - logo_header_overlay_path  = transparent overlay header (hero before scroll)
+-- Current patch: Independent display size for overlay header logo
+--   - logo_header_overlay_size
+--   - logo_header_overlay_free_height_px
+-- Also ensures logo_header_overlay_path exists (dual header logos).
 --
--- Apply in Supabase SQL Editor, then upload both logos in CMS → Branding → Save.
+-- Apply in Supabase SQL Editor, then set sizes in CMS → Branding → Save.
 -- ============================================================================
 
 ALTER TABLE public.cms_branding_settings
   ADD COLUMN IF NOT EXISTS logo_header_overlay_path text NOT NULL DEFAULT '/brand/logo-inverted.svg';
+
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_overlay_size text NOT NULL DEFAULT 'md';
+
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_overlay_free_height_px integer NULL;
 
 DO $$
 BEGIN
@@ -23,9 +30,34 @@ BEGIN
       ADD CONSTRAINT cms_branding_settings_logo_header_overlay_chk
       CHECK (char_length(btrim(logo_header_overlay_path)) BETWEEN 1 AND 500);
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'cms_branding_settings_logo_header_overlay_size_chk'
+      AND conrelid = 'public.cms_branding_settings'::regclass
+  ) THEN
+    ALTER TABLE public.cms_branding_settings
+      ADD CONSTRAINT cms_branding_settings_logo_header_overlay_size_chk
+      CHECK (logo_header_overlay_size IN ('sm', 'md', 'lg', 'free'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'cms_branding_settings_logo_header_overlay_free_height_chk'
+      AND conrelid = 'public.cms_branding_settings'::regclass
+  ) THEN
+    ALTER TABLE public.cms_branding_settings
+      ADD CONSTRAINT cms_branding_settings_logo_header_overlay_free_height_chk
+      CHECK (
+        logo_header_overlay_free_height_px IS NULL
+        OR logo_header_overlay_free_height_px BETWEEN 16 AND 120
+      );
+  END IF;
 END $$;
 
--- Drop prior RPC signatures so the overlay argument can be added.
+-- Drop prior RPC signatures so overlay size args can be added.
 DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
   text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text
 );
@@ -34,6 +66,9 @@ DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
 );
 DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
   text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+);
+DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 );
 
 CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
@@ -48,6 +83,8 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
   p_favicon_path text,
   p_logo_header_size text,
   p_logo_header_free_height_px integer,
+  p_logo_header_overlay_size text,
+  p_logo_header_overlay_free_height_px integer,
   p_logo_footer_size text,
   p_logo_footer_free_height_px integer,
   p_logo_cms_size text,
@@ -103,6 +140,8 @@ BEGIN
          favicon_path = btrim(p_favicon_path),
          logo_header_size = lower(btrim(p_logo_header_size)),
          logo_header_free_height_px = p_logo_header_free_height_px,
+         logo_header_overlay_size = lower(btrim(p_logo_header_overlay_size)),
+         logo_header_overlay_free_height_px = p_logo_header_overlay_free_height_px,
          logo_footer_size = lower(btrim(p_logo_footer_size)),
          logo_footer_free_height_px = p_logo_footer_free_height_px,
          logo_cms_size = lower(btrim(p_logo_cms_size)),
@@ -147,10 +186,10 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

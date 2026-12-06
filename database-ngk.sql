@@ -3390,6 +3390,15 @@ CREATE TABLE IF NOT EXISTS public.cms_branding_settings (
   logo_header_free_height_px integer NULL
     CONSTRAINT cms_branding_settings_logo_header_free_height_chk
       CHECK (logo_header_free_height_px IS NULL OR logo_header_free_height_px BETWEEN 16 AND 120),
+  logo_header_overlay_size text NOT NULL DEFAULT 'md'
+    CONSTRAINT cms_branding_settings_logo_header_overlay_size_chk
+      CHECK (logo_header_overlay_size IN ('sm', 'md', 'lg', 'free')),
+  logo_header_overlay_free_height_px integer NULL
+    CONSTRAINT cms_branding_settings_logo_header_overlay_free_height_chk
+      CHECK (
+        logo_header_overlay_free_height_px IS NULL
+        OR logo_header_overlay_free_height_px BETWEEN 16 AND 120
+      ),
   logo_footer_size text NOT NULL DEFAULT 'md'
     CONSTRAINT cms_branding_settings_logo_footer_size_chk
       CHECK (logo_footer_size IN ('sm', 'md', 'lg', 'free')),
@@ -3458,6 +3467,10 @@ ALTER TABLE public.cms_branding_settings
 ALTER TABLE public.cms_branding_settings
   ADD COLUMN IF NOT EXISTS logo_header_free_height_px integer NULL;
 ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_overlay_size text NOT NULL DEFAULT 'md';
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_overlay_free_height_px integer NULL;
+ALTER TABLE public.cms_branding_settings
   ADD COLUMN IF NOT EXISTS logo_footer_size text NOT NULL DEFAULT 'md';
 ALTER TABLE public.cms_branding_settings
   ADD COLUMN IF NOT EXISTS logo_footer_free_height_px integer NULL;
@@ -3507,7 +3520,7 @@ CREATE POLICY cms_branding_settings_update_managers
 -- 4. Atomic update RPC with audit trail
 -- ============================================================================
 
--- Drop prior RPC signatures (17-arg legacy, 25-arg sizes, 26-arg overlay).
+-- Drop prior RPC signatures (17-arg legacy, 25-arg sizes, 26-arg overlay, 28-arg overlay sizes).
 DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
   text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text
 );
@@ -3516,6 +3529,9 @@ DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
 );
 DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
   text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+);
+DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 );
 
 CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
@@ -3530,6 +3546,8 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
   p_favicon_path text,
   p_logo_header_size text,
   p_logo_header_free_height_px integer,
+  p_logo_header_overlay_size text,
+  p_logo_header_overlay_free_height_px integer,
   p_logo_footer_size text,
   p_logo_footer_free_height_px integer,
   p_logo_cms_size text,
@@ -3585,6 +3603,8 @@ BEGIN
          favicon_path = btrim(p_favicon_path),
          logo_header_size = lower(btrim(p_logo_header_size)),
          logo_header_free_height_px = p_logo_header_free_height_px,
+         logo_header_overlay_size = lower(btrim(p_logo_header_overlay_size)),
+         logo_header_overlay_free_height_px = p_logo_header_overlay_free_height_px,
          logo_footer_size = lower(btrim(p_logo_footer_size)),
          logo_footer_free_height_px = p_logo_footer_free_height_px,
          logo_cms_size = lower(btrim(p_logo_cms_size)),
@@ -3629,10 +3649,10 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) TO authenticated;
 
 -- ============================================================================

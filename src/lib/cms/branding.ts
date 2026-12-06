@@ -43,6 +43,11 @@ function mapBrandingRow(row: BrandingRow): BrandingSettings {
     logoHeaderFreeHeightPx: parseFreeHeight(row.logo_header_free_height_px),
     logoHeaderOverlayPath:
       row.logo_header_overlay_path?.trim() || DEFAULT_BRANDING.logoHeaderOverlayPath,
+    logoHeaderOverlaySize: parseLogoSize(
+      row.logo_header_overlay_size,
+      DEFAULT_BRANDING.logoHeaderOverlaySize,
+    ),
+    logoHeaderOverlayFreeHeightPx: parseFreeHeight(row.logo_header_overlay_free_height_px),
     logoFooterPath: row.logo_footer_path,
     logoFooterSize: parseLogoSize(row.logo_footer_size, DEFAULT_BRANDING.logoFooterSize),
     logoFooterFreeHeightPx: parseFreeHeight(row.logo_footer_free_height_px),

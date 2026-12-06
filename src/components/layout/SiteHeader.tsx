@@ -25,6 +25,8 @@ type SiteHeaderProps = {
     | "logoHeaderOverlayPath"
     | "logoHeaderSize"
     | "logoHeaderFreeHeightPx"
+    | "logoHeaderOverlaySize"
+    | "logoHeaderOverlayFreeHeightPx"
     | "updatedAt"
   >;
   onFindBooking?: () => void;
@@ -163,6 +165,12 @@ export function SiteHeader({
   const headerLogoSrc = useOverlayLogo
     ? branding.logoHeaderOverlayPath
     : branding.logoHeaderPath;
+  const headerLogoSize = useOverlayLogo
+    ? branding.logoHeaderOverlaySize
+    : branding.logoHeaderSize;
+  const headerLogoFreeHeightPx = useOverlayLogo
+    ? branding.logoHeaderOverlayFreeHeightPx
+    : branding.logoHeaderFreeHeightPx;
 
   const signedInMenu = (
     <>
@@ -207,8 +215,8 @@ export function SiteHeader({
             <BrandLogo
               branding={branding}
               src={headerLogoSrc}
-              size={branding.logoHeaderSize}
-              freeHeightPx={branding.logoHeaderFreeHeightPx}
+              size={headerLogoSize}
+              freeHeightPx={headerLogoFreeHeightPx}
               priority
               maxWidthPx={176}
             />

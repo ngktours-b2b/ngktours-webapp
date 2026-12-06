@@ -178,6 +178,8 @@ async function persistBrandingSettings(
     p_favicon_path: logoPaths.favicon_path,
     p_logo_header_size: branding.logoHeaderSize,
     p_logo_header_free_height_px: branding.logoHeaderFreeHeightPx,
+    p_logo_header_overlay_size: branding.logoHeaderOverlaySize,
+    p_logo_header_overlay_free_height_px: branding.logoHeaderOverlayFreeHeightPx,
     p_logo_footer_size: branding.logoFooterSize,
     p_logo_footer_free_height_px: branding.logoFooterFreeHeightPx,
     p_logo_cms_size: branding.logoCmsSize,
@@ -467,6 +469,8 @@ export async function updateBrandingSettingsAction(
 
   const headerSize = parseLogoSizeField(formData, "logo_header");
   if (!headerSize.ok) return { ok: false, message: null, error: headerSize.error };
+  const headerOverlaySize = parseLogoSizeField(formData, "logo_header_overlay");
+  if (!headerOverlaySize.ok) return { ok: false, message: null, error: headerOverlaySize.error };
   const footerSize = parseLogoSizeField(formData, "logo_footer");
   if (!footerSize.ok) return { ok: false, message: null, error: footerSize.error };
   const cmsSize = parseLogoSizeField(formData, "logo_cms");
@@ -484,6 +488,8 @@ export async function updateBrandingSettingsAction(
     logoHeaderSize: headerSize.size,
     logoHeaderFreeHeightPx: headerSize.freeHeightPx,
     logoHeaderOverlayPath: logoPaths.logo_header_overlay_path,
+    logoHeaderOverlaySize: headerOverlaySize.size,
+    logoHeaderOverlayFreeHeightPx: headerOverlaySize.freeHeightPx,
     logoFooterPath: logoPaths.logo_footer_path,
     logoFooterSize: footerSize.size,
     logoFooterFreeHeightPx: footerSize.freeHeightPx,
