@@ -1,8 +1,18 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  clampUsersDirectoryPage,
+  clampUsersDirectoryPageSize,
+  parseUsersDirectoryFilters,
+  parseUsersDirectorySummary,
+  type UsersDirectoryFilters,
+  type UsersDirectorySummary,
+} from "@/lib/cms/users-directory";
 import type { Database } from "@/types/database.types";
 import type { AccountStatus, AccountType, PortalType, RoleScope } from "@/types/rbac";
+
+export type { UsersDirectoryFilters, UsersDirectorySummary };
 
 export type ManagedRole = {
   id: string;
@@ -194,81 +204,168 @@ export async function loadPortalRbacData(
   };
 }
 
-export async function loadUsersDirectory(
-  supabase: SupabaseClient<Database>,
-): Promise<{
+export type UsersDirectoryResult = {
   users: ManagedUser[];
   cmsRoles: ManagedRole[];
   tmsRoles: ManagedRole[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  summary: UsersDirectorySummary;
+  filters: UsersDirectoryFilters;
   migrationPending: boolean;
-}> {
-  const [rbac, profilesResult, userRolesResult] = await Promise.all([
+};
+
+function mapPortalUserRow(entry: unknown): ManagedUser | null {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const u = entry as Record<string, unknown>;
+  const id = typeof u.id === "string" ? u.id : "";
+  const email = typeof u.email === "string" ? u.email : "";
+  if (!id || !email) return null;
+
+  const rolesRaw = Array.isArray(u.roles) ? u.roles : [];
+  const roles: ManagedUser["roles"] = rolesRaw.flatMap((roleEntry) => {
+    if (!roleEntry || typeof roleEntry !== "object" || Array.isArray(roleEntry)) return [];
+    const r = roleEntry as Record<string, unknown>;
+    const roleId = typeof r.id === "string" ? r.id : "";
+    const slug = typeof r.slug === "string" ? r.slug : "";
+    const name = typeof r.name === "string" ? r.name : "";
+    if (!roleId || !slug) return [];
+    return [
+      {
+        id: roleId,
+        slug,
+        name,
+        portal: r.portal === "tms" ? "tms" : "cms",
+        scope:
+          r.scope === "agent" || r.scope === "system" || r.scope === "staff"
+            ? r.scope
+            : "staff",
+      },
+    ];
+  });
+
+  const statusRaw = typeof u.status === "string" ? u.status : "active";
+  const status: AccountStatus =
+    statusRaw === "invited" ||
+    statusRaw === "suspended" ||
+    statusRaw === "deactivated" ||
+    statusRaw === "active"
+      ? statusRaw
+      : "active";
+
+  return {
+    id,
+    email,
+    fullName: typeof u.full_name === "string" ? u.full_name : "",
+    accountType: u.account_type === "agent" ? "agent" : "staff",
+    status,
+    mfaEnabled: Boolean(u.mfa_enabled ?? true),
+    mfaBypass: Boolean(u.mfa_bypass ?? false),
+    lastLoginAt: typeof u.last_login_at === "string" ? u.last_login_at : null,
+    createdAt: typeof u.created_at === "string" ? u.created_at : "",
+    roles,
+  };
+}
+
+/**
+ * Loads one page of CMS/TMS portal users via `admin_list_portal_users`.
+ * Roles for create/edit modals still come from `loadAllPortalRbacData`.
+ */
+export async function loadUsersDirectory(
+  supabase: SupabaseClient<Database>,
+  filterInput: {
+    portal?: string;
+    tmsSubFilter?: string;
+    tmsSub?: string;
+    status?: string;
+    search?: string;
+    q?: string;
+    page?: string | number;
+    pageSize?: string | number;
+  } = {},
+): Promise<UsersDirectoryResult> {
+  const filters = parseUsersDirectoryFilters({
+    portal: filterInput.portal,
+    tmsSubFilter: filterInput.tmsSubFilter ?? filterInput.tmsSub,
+    status: filterInput.status,
+    search: filterInput.search ?? filterInput.q,
+    page: filterInput.page,
+    pageSize: filterInput.pageSize,
+  });
+
+  const emptySummary: UsersDirectorySummary = {
+    cmsCount: 0,
+    tmsOfficeCount: 0,
+    tmsAgentCount: 0,
+    tmsCount: 0,
+  };
+
+  const [rbac, listResult] = await Promise.all([
     loadAllPortalRbacData(supabase),
-    supabase
-      .from("profiles")
-      .select(
-        "id, email, full_name, account_type, status, mfa_enabled, mfa_bypass, last_login_at, created_at",
-      )
-      .in("account_type", ["staff", "agent"])
-      .order("created_at", { ascending: false }),
-    supabase.from("user_roles").select("user_id, role_id"),
+    supabase.rpc("admin_list_portal_users", {
+      p_portal: filters.portal,
+      p_tms_subfilter: filters.tmsSubFilter,
+      p_status: filters.status,
+      p_search: filters.search || null,
+      p_page: filters.page,
+      p_page_size: filters.pageSize,
+    }),
   ]);
 
-  let profiles = profilesResult.data ?? [];
-  let migrationPending = rbac.migrationPending || Boolean(profilesResult.error);
-
-  // Pre-patch databases may not have MFA columns yet.
-  if (profilesResult.error) {
-    const fallback = await supabase
-      .from("profiles")
-      .select("id, email, full_name, account_type, status, last_login_at, created_at")
-      .in("account_type", ["staff", "agent"])
-      .order("created_at", { ascending: false });
-    profiles = (fallback.data ?? []).map((row) => ({
-      ...row,
-      mfa_enabled: true,
-      mfa_bypass: false,
-    }));
-    migrationPending = true;
+  if (listResult.error || listResult.data == null) {
+    return {
+      users: [],
+      cmsRoles: rbac.cms.roles,
+      tmsRoles: rbac.tms.roles,
+      total: 0,
+      page: filters.page,
+      pageSize: filters.pageSize,
+      totalPages: 0,
+      summary: emptySummary,
+      filters,
+      migrationPending: true,
+    };
   }
 
-  const roleMap = new Map<string, ManagedRole>();
-  for (const r of [...rbac.cms.roles, ...rbac.tms.roles]) {
-    roleMap.set(r.id, r);
-  }
+  const payload =
+    typeof listResult.data === "object" && listResult.data !== null
+      ? (listResult.data as Record<string, unknown>)
+      : {};
+  const users = (Array.isArray(payload.users) ? payload.users : [])
+    .map(mapPortalUserRow)
+    .filter((u): u is ManagedUser => u !== null);
 
-  const rolesByUser = new Map<string, ManagedUser["roles"]>();
-  for (const ur of userRolesResult.data ?? []) {
-    const role = roleMap.get(ur.role_id);
-    if (!role) continue;
-    const list = rolesByUser.get(ur.user_id) ?? [];
-    list.push({
-      id: role.id,
-      slug: role.slug,
-      name: role.name,
-      portal: role.portal,
-      scope: role.scope,
-    });
-    rolesByUser.set(ur.user_id, list);
-  }
-
-  const users: ManagedUser[] = profiles.map((p) => ({
-    id: p.id,
-    email: p.email,
-    fullName: p.full_name,
-    accountType: p.account_type,
-    status: p.status,
-    mfaEnabled: "mfa_enabled" in p ? Boolean(p.mfa_enabled) : true,
-    mfaBypass: "mfa_bypass" in p ? Boolean(p.mfa_bypass) : false,
-    lastLoginAt: p.last_login_at,
-    createdAt: p.created_at,
-    roles: rolesByUser.get(p.id) ?? [],
-  }));
+  const totalCount =
+    typeof payload.total === "number"
+      ? Math.max(0, Math.floor(payload.total))
+      : typeof payload.total === "string"
+        ? Math.max(0, Math.floor(Number(payload.total)) || 0)
+        : 0;
+  const page = clampUsersDirectoryPage(payload.page ?? filters.page);
+  const pageSize = clampUsersDirectoryPageSize(payload.page_size ?? filters.pageSize);
+  const totalPages =
+    typeof payload.total_pages === "number"
+      ? Math.max(0, Math.floor(payload.total_pages))
+      : totalCount === 0
+        ? 0
+        : Math.ceil(totalCount / pageSize);
 
   return {
     users,
     cmsRoles: rbac.cms.roles,
     tmsRoles: rbac.tms.roles,
-    migrationPending,
+    total: totalCount,
+    page,
+    pageSize,
+    totalPages,
+    summary: parseUsersDirectorySummary(payload.summary),
+    filters: {
+      ...filters,
+      page,
+      pageSize,
+    },
+    migrationPending: rbac.migrationPending,
   };
 }

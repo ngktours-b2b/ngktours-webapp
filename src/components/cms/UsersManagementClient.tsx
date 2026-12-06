@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
 import {
   createPortalUserAction,
   deletePortalUserAction,
@@ -8,13 +9,20 @@ import {
   type UserMutationState,
 } from "@/app/cmsadmin/dashboard/users/actions";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
-import type { ManagedRole, ManagedUser } from "@/lib/cms/rbac-data";
+import type { ManagedRole, ManagedUser, UsersDirectoryFilters, UsersDirectorySummary } from "@/lib/cms/rbac-data";
+import { buildUsersDirectoryQuery } from "@/lib/cms/users-directory";
 import type { AccountStatus } from "@/types/rbac";
 
 type UsersManagementClientProps = {
   users: ManagedUser[];
   cmsRoles: ManagedRole[];
   tmsRoles: ManagedRole[];
+  summary: UsersDirectorySummary;
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  filters: UsersDirectoryFilters;
   canManage: boolean;
   canDelete: boolean;
   currentUserId: string;
@@ -42,13 +50,6 @@ function getInitials(fullName: string, email: string): string {
   return src.slice(0, 2).toUpperCase();
 }
 
-function isCmsUser(user: ManagedUser): boolean {
-  if (user.accountType === "agent") return false;
-  if (user.roles.some((r) => r.portal === "cms")) return true;
-  // Staff without any TMS role defaults to CMS tab if unassigned
-  return !user.roles.some((r) => r.portal === "tms");
-}
-
 function isTmsUser(user: ManagedUser): boolean {
   if (user.accountType === "agent") return true;
   return user.roles.some((r) => r.portal === "tms");
@@ -58,19 +59,33 @@ export function UsersManagementClient({
   users,
   cmsRoles,
   tmsRoles,
+  summary,
+  total,
+  page,
+  pageSize,
+  totalPages,
+  filters,
   canManage,
   canDelete,
   currentUserId,
   isSuperAdmin,
   migrationPending,
 }: UsersManagementClientProps) {
-  const [activeTab, setActiveTab] = useState<PortalTab>("cms");
-  const [tmsSubFilter, setTmsSubFilter] = useState<TmsSubFilter>("all");
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const router = useRouter();
+  const [isNavigating, startNavigation] = useTransition();
+  const [searchDraft, setSearchDraft] = useState(filters.search);
+  const [syncedSearch, setSyncedSearch] = useState(filters.search);
+
+  // Keep the draft input aligned when URL/server filters change (React render-time sync).
+  if (filters.search !== syncedSearch) {
+    setSyncedSearch(filters.search);
+    setSearchDraft(filters.search);
+  }
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [createGroup, setCreateGroup] = useState<CreateUserGroup>("cms_staff");
+  const [createGroup, setCreateGroup] = useState<CreateUserGroup>(
+    filters.portal === "cms" ? "cms_staff" : "tms_staff",
+  );
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
   const [deletingUser, setDeletingUser] = useState<ManagedUser | null>(null);
 
@@ -88,36 +103,45 @@ export function UsersManagementClient({
   );
 
   const showActions = canManage || canDelete;
+  const activeTab: PortalTab = filters.portal;
+  const tmsSubFilter: TmsSubFilter = filters.tmsSubFilter;
+  const statusFilter = filters.status;
 
-  const cmsUsers = useMemo(() => users.filter(isCmsUser), [users]);
-  const tmsUsers = useMemo(() => users.filter(isTmsUser), [users]);
-  const tmsOfficeCount = useMemo(
-    () => tmsUsers.filter((u) => u.accountType === "staff").length,
-    [tmsUsers],
-  );
-  const tmsAgentCount = useMemo(
-    () => tmsUsers.filter((u) => u.accountType === "agent").length,
-    [tmsUsers],
-  );
+  useEffect(() => {
+    if (searchDraft === filters.search) return;
+    const handle = window.setTimeout(() => {
+      const next = {
+        ...filters,
+        search: searchDraft.trim(),
+        page: 1,
+      };
+      const href = `/cmsadmin/dashboard/users${buildUsersDirectoryQuery(next)}`;
+      startNavigation(() => {
+        router.push(href);
+      });
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [searchDraft, filters, router, startNavigation]);
 
-  const filteredUsers = useMemo(() => {
-    const base = activeTab === "cms" ? cmsUsers : tmsUsers;
-    const q = search.trim().toLowerCase();
-
-    return base.filter((u) => {
-      if (activeTab === "tms") {
-        if (tmsSubFilter === "office_staff" && u.accountType !== "staff") return false;
-        if (tmsSubFilter === "b2b_agent" && u.accountType !== "agent") return false;
-      }
-      if (statusFilter !== "all" && u.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.roles.some((r) => r.name.toLowerCase().includes(q))
-      );
+  function navigateDirectory(
+    patch: Partial<{
+      portal: PortalTab;
+      tmsSubFilter: TmsSubFilter;
+      status: AccountStatus | "all";
+      search: string;
+      page: number;
+    }>,
+  ) {
+    const next = {
+      ...filters,
+      ...patch,
+      search: patch.search !== undefined ? patch.search.trim() : filters.search,
+    };
+    const href = `/cmsadmin/dashboard/users${buildUsersDirectoryQuery(next)}`;
+    startNavigation(() => {
+      router.push(href);
     });
-  }, [activeTab, cmsUsers, tmsUsers, tmsSubFilter, statusFilter, search]);
+  }
 
   const assignableRolesForCreate = useMemo(() => {
     if (createGroup === "cms_staff") {
@@ -134,13 +158,20 @@ export function UsersManagementClient({
     if (editingUser.accountType === "agent") {
       return tmsRoles.filter((r) => r.isActive && r.scope === "agent");
     }
-    if (activeTab === "tms" && isTmsUser(editingUser) && !editingUser.roles.some((r) => r.portal === "cms")) {
+    if (
+      activeTab === "tms" &&
+      isTmsUser(editingUser) &&
+      !editingUser.roles.some((r) => r.portal === "cms")
+    ) {
       return tmsRoles.filter((r) => r.isActive && r.scope === "staff");
     }
     return [...cmsRoles, ...tmsRoles].filter(
       (r) => r.isActive && r.scope !== "agent" && (isSuperAdmin || r.slug !== "super_admin"),
     );
   }, [editingUser, activeTab, cmsRoles, tmsRoles, isSuperAdmin]);
+
+  const rangeStart = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd = Math.min(page * pageSize, total);
 
   return (
     <div className="space-y-6">
@@ -194,7 +225,7 @@ export function UsersManagementClient({
               <MaterialIcon name="admin_panel_settings" className="text-[20px]" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">{cmsUsers.length}</p>
+          <p className="mt-3 text-2xl font-bold text-slate-900">{summary.cmsCount}</p>
           <p className="mt-1 text-xs text-slate-500">Controlled by CMS RBAC roles</p>
         </div>
 
@@ -205,7 +236,7 @@ export function UsersManagementClient({
               <MaterialIcon name="badge" className="text-[20px]" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">{tmsOfficeCount}</p>
+          <p className="mt-3 text-2xl font-bold text-slate-900">{summary.tmsOfficeCount}</p>
           <p className="mt-1 text-xs text-slate-500">Admins, Accounts, Reservation</p>
         </div>
 
@@ -216,13 +247,17 @@ export function UsersManagementClient({
               <MaterialIcon name="business_center" className="text-[20px]" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">{tmsAgentCount}</p>
+          <p className="mt-3 text-2xl font-bold text-slate-900">{summary.tmsAgentCount}</p>
           <p className="mt-1 text-xs text-slate-500">Travel agency portal accounts</p>
         </div>
       </div>
 
       {/* Main Table Card (TailAdmin style) */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div
+        className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs ${
+          isNavigating ? "opacity-70" : ""
+        }`}
+      >
         {/* Segmented Portal Tabs */}
         <div className="flex flex-col gap-3 border-b border-slate-200 px-5 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-6" role="tablist" aria-label="User portal type">
@@ -230,27 +265,39 @@ export function UsersManagementClient({
               type="button"
               role="tab"
               aria-selected={activeTab === "cms"}
-              onClick={() => setActiveTab("cms")}
+              onClick={() =>
+                navigateDirectory({
+                  portal: "cms",
+                  tmsSubFilter: "all",
+                  page: 1,
+                })
+              }
               className={`border-b-2 pb-3.5 text-sm font-semibold transition ${
                 activeTab === "cms"
                   ? "border-blue-600 text-blue-600"
                   : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              CMS Users ({cmsUsers.length})
+              CMS Users ({summary.cmsCount})
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === "tms"}
-              onClick={() => setActiveTab("tms")}
+              onClick={() =>
+                navigateDirectory({
+                  portal: "tms",
+                  tmsSubFilter: "all",
+                  page: 1,
+                })
+              }
               className={`border-b-2 pb-3.5 text-sm font-semibold transition ${
                 activeTab === "tms"
                   ? "border-blue-600 text-blue-600"
                   : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              TMS Users — Office Staff &amp; B2B Agents ({tmsUsers.length})
+              TMS Users — Office Staff &amp; B2B Agents ({summary.tmsCount})
             </button>
           </div>
 
@@ -266,7 +313,12 @@ export function UsersManagementClient({
                 <button
                   key={chip.id}
                   type="button"
-                  onClick={() => setTmsSubFilter(chip.id)}
+                  onClick={() =>
+                    navigateDirectory({
+                      tmsSubFilter: chip.id,
+                      page: 1,
+                    })
+                  }
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     tmsSubFilter === chip.id
                       ? "bg-white text-slate-900 shadow-xs"
@@ -289,8 +341,8 @@ export function UsersManagementClient({
             />
             <input
               type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
               placeholder="Search name, email, or role..."
               aria-label="Search users"
               className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
@@ -304,7 +356,12 @@ export function UsersManagementClient({
             <select
               id="user-status-filter"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) =>
+                navigateDirectory({
+                  status: e.target.value as AccountStatus | "all",
+                  page: 1,
+                })
+              }
               className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
             >
               <option value="all">All Statuses</option>
@@ -329,14 +386,14 @@ export function UsersManagementClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {filteredUsers.length === 0 ? (
+              {users.length === 0 ? (
                 <tr>
                   <td colSpan={showActions ? 5 : 4} className="px-5 py-12 text-center text-slate-500">
                     No {activeTab.toUpperCase()} users match your current filter.
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((user) => (
+                users.map((user) => (
                   <tr key={user.id} className="transition hover:bg-slate-50/60">
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
@@ -424,6 +481,36 @@ export function UsersManagementClient({
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-slate-500">
+            {total === 0
+              ? "No users on this page."
+              : `Showing ${rangeStart}–${rangeEnd} of ${total} users`}
+            {isNavigating ? " · Loading…" : null}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1 || isNavigating}
+              onClick={() => navigateDirectory({ page: Math.max(1, page - 1) })}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <span className="text-xs font-medium text-slate-600">
+              Page {totalPages === 0 ? 0 : page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={totalPages === 0 || page >= totalPages || isNavigating}
+              onClick={() => navigateDirectory({ page: page + 1 })}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 

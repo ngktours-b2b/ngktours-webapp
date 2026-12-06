@@ -24,6 +24,10 @@ import {
   type MediaStorageEnvStatus,
   type MediaStorageOperationalSettings,
 } from "@/types/media";
+import {
+  emptyMediaLibraryStats,
+  mapMediaLibraryStatsPayload,
+} from "@/lib/cms/media-stats";
 import type { Database, PublicTables } from "@/types/database.types";
 
 type MediaRow = PublicTables<"cms_media_assets"> & {
@@ -207,32 +211,17 @@ export async function loadCmsDestinations(
 export async function loadMediaLibraryStats(
   supabase: SupabaseClient<Database>,
 ): Promise<{ stats: MediaLibraryStats; migrationPending: boolean }> {
-  const empty: MediaLibraryStats = {
-    totalRecords: 0,
-    totalBytes: 0,
-    imageCount: 0,
-    source: "database_metadata",
-  };
+  const empty = emptyMediaLibraryStats();
 
-  // Narrow ready-only columns instead of scanning every asset row/status in Node.
-  const { data, error } = await supabase
-    .from("cms_media_assets")
-    .select("file_size, media_kind")
-    .eq("status", "ready");
+  // Aggregate in PostgreSQL — never pull every ready asset into Node.
+  const { data, error } = await supabase.rpc("admin_get_cms_media_library_stats");
 
   if (error) {
     return { stats: empty, migrationPending: true };
   }
 
-  const rows = data ?? [];
-
   return {
-    stats: {
-      totalRecords: rows.length,
-      totalBytes: rows.reduce((sum, row) => sum + Number(row.file_size || 0), 0),
-      imageCount: rows.filter((row) => row.media_kind === "image").length,
-      source: "database_metadata",
-    },
+    stats: mapMediaLibraryStatsPayload(data),
     migrationPending: false,
   };
 }

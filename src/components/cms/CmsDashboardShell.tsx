@@ -76,6 +76,11 @@ const SETTINGS_SUBMENU: SubNavItem[] = [
     requiredAnyPermissions: ["cms.smtp.manage"],
   },
   {
+    label: "Upstash Redis",
+    href: "/cmsadmin/dashboard/settings/upstash",
+    requiredAnyPermissions: ["cms.upstash.manage"],
+  },
+  {
     label: "Storage Settings",
     href: "/cmsadmin/dashboard/settings/media-storage",
     requiredAnyPermissions: ["cms.media.manage", "cms.content.manage"],
@@ -131,6 +136,9 @@ function getHeaderTitle(pathname: string): string {
   }
   if (pathname.startsWith("/cmsadmin/dashboard/settings/smtp")) {
     return "SMTP / Email";
+  }
+  if (pathname.startsWith("/cmsadmin/dashboard/settings/upstash")) {
+    return "Upstash Redis";
   }
   if (pathname.startsWith("/cmsadmin/dashboard/settings/media-storage")) {
     return "Storage Settings";

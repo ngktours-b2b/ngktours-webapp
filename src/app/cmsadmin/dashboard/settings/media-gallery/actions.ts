@@ -21,7 +21,7 @@ import {
   mimeMatchesDeclared,
 } from "@/lib/media/mime";
 import { buildMediaObjectKey, isValidSlug, toKebabSlug } from "@/lib/media/object-keys";
-import { consumeRateLimit } from "@/lib/media/rate-limit";
+import { enforceMediaRateLimit } from "@/lib/media/rate-limit";
 import {
   createPresignedUploadUrl,
   deleteR2Object,
@@ -189,13 +189,12 @@ export async function createMediaPresignedUploadAction(
   const gate = await requireMediaManager(category);
   if (!gate.ok) return { ok: false, error: gate.error };
 
-  const rate = consumeRateLimit({
-    key: `media-presign:${gate.staff.userId}`,
-    limit: 30,
-    windowMs: 60_000,
+  const rate = await enforceMediaRateLimit({
+    operation: "presign",
+    userId: gate.staff.userId,
   });
   if (!rate.allowed) {
-    return { ok: false, error: "Upload rate limit reached. Please wait and try again." };
+    return { ok: false, error: rate.errorMessage };
   }
 
   const { settings, migrationPending } = await loadMediaStorageSettings(gate.supabase);
@@ -301,16 +300,15 @@ export async function confirmMediaUploadAction(
   const gate = await requireMediaManager(category);
   if (!gate.ok) return { ok: false, message: null, error: gate.error };
 
-  const rate = consumeRateLimit({
-    key: `media-confirm:${gate.staff.userId}`,
-    limit: 40,
-    windowMs: 60_000,
+  const rate = await enforceMediaRateLimit({
+    operation: "confirm",
+    userId: gate.staff.userId,
   });
   if (!rate.allowed) {
     return {
       ok: false,
       message: null,
-      error: "Too many upload confirmations. Please wait and try again.",
+      error: rate.errorMessage,
     };
   }
 
@@ -501,6 +499,14 @@ export async function updateMediaMetadataAction(input: {
   const gate = await requireMediaManager();
   if (!gate.ok) return { ok: false, message: null, error: gate.error };
 
+  const rate = await enforceMediaRateLimit({
+    operation: "update",
+    userId: gate.staff.userId,
+  });
+  if (!rate.allowed) {
+    return { ok: false, message: null, error: rate.errorMessage };
+  }
+
   const idResult = parseUuid(input.id, "Media id");
   if (!idResult.ok) return { ok: false, message: null, error: idResult.error };
 
@@ -565,16 +571,15 @@ export async function deleteMediaAssetsAction(input: {
   const gate = await requireMediaManager("branding");
   if (!gate.ok) return { ok: false, message: null, error: gate.error };
 
-  const rate = consumeRateLimit({
-    key: `media-delete:${gate.staff.userId}`,
-    limit: 20,
-    windowMs: 60_000,
+  const rate = await enforceMediaRateLimit({
+    operation: "delete",
+    userId: gate.staff.userId,
   });
   if (!rate.allowed) {
     return {
       ok: false,
       message: null,
-      error: "Delete rate limit reached. Please wait and try again.",
+      error: rate.errorMessage,
     };
   }
 
@@ -690,6 +695,14 @@ export async function reorderGalleryMediaAction(input: {
 }): Promise<MediaActionState> {
   const gate = await requireMediaManager();
   if (!gate.ok) return { ok: false, message: null, error: gate.error };
+
+  const rate = await enforceMediaRateLimit({
+    operation: "reorder",
+    userId: gate.staff.userId,
+  });
+  if (!rate.allowed) {
+    return { ok: false, message: null, error: rate.errorMessage };
+  }
 
   const contentSlug = toKebabSlug(input.contentSlug);
   const updates = input.orderedIds.map((id, index) =>

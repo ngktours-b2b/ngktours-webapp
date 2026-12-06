@@ -218,11 +218,22 @@ export function DatabaseSettingsClient({
           ok={envStatus.r2PublicUrlConfigured}
           detail="process.env.R2_PUBLIC_URL in this runtime"
         />
+        <BoolRow
+          label="Upstash Redis REST URL"
+          ok={envStatus.upstashRestUrlConfigured}
+          detail="process.env.UPSTASH_REDIS_REST_URL — open Upstash settings to test"
+        />
+        <BoolRow
+          label="Upstash Redis REST token"
+          ok={envStatus.upstashRestTokenConfigured}
+          detail="process.env.UPSTASH_REDIS_REST_TOKEN (never displayed)"
+        />
         <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           This page reads env from the <strong>current server process</strong> only. Local{" "}
           <code className="font-mono">npm run dev</code> uses{" "}
           <code className="font-mono">.env.local</code> — Vercel dashboard variables are not
-          loaded locally. Copy <code className="font-mono">R2_*</code> into{" "}
+          loaded locally. Copy <code className="font-mono">R2_*</code> /{" "}
+          <code className="font-mono">UPSTASH_*</code> into{" "}
           <code className="font-mono">.env.local</code>, restart the dev server, then refresh.
           On a Vercel deployment they apply after redeploy.
         </p>
@@ -266,6 +277,15 @@ export function DatabaseSettingsClient({
           >
             <p className="text-sm font-semibold text-slate-900">SMTP / Email</p>
             <p className="mt-1 text-xs text-slate-500">Resend, Postmark, and purpose routing</p>
+          </Link>
+          <Link
+            href="/cmsadmin/dashboard/settings/upstash"
+            className="rounded-xl border border-slate-200 px-4 py-3 hover:border-blue-200 hover:bg-blue-50/40"
+          >
+            <p className="text-sm font-semibold text-slate-900">Upstash Redis</p>
+            <p className="mt-1 text-xs text-slate-500">
+              Distributed rate limits and connection test
+            </p>
           </Link>
           <Link
             href="/cmsadmin/dashboard/settings/media-storage"

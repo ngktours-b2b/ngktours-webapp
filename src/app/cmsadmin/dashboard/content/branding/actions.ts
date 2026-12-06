@@ -12,6 +12,7 @@ import {
   mimeMatchesDeclared,
 } from "@/lib/media/mime";
 import { buildMediaObjectKey } from "@/lib/media/object-keys";
+import { enforceMediaRateLimit } from "@/lib/media/rate-limit";
 import { getConfiguredR2 } from "@/lib/media/r2-client";
 import { deleteR2Object, putR2Object } from "@/lib/media/r2-service";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -363,6 +364,20 @@ export async function updateBrandingSettingsAction(
     return { ok: false, message: null, error: "You do not have permission to manage branding." };
   }
 
+  const hasLogoUpload = BRANDING_LOGO_SLOTS.some((slot) => {
+    const uploaded = formData.get(`upload_${slot}`);
+    return uploaded instanceof File && uploaded.size > 0;
+  });
+  if (hasLogoUpload) {
+    const rate = await enforceMediaRateLimit({
+      operation: "branding-upload",
+      userId: staff.userId,
+    });
+    if (!rate.allowed) {
+      return { ok: false, message: null, error: rate.errorMessage };
+    }
+  }
+
   const brandName = parseBoundedText(formData.get("brand_name"), {
     label: "Brand name",
     min: 2,
@@ -547,6 +562,14 @@ export async function clearBrandingLogoSlotAction(
 
   if (!staff || !canManageBranding(staff.permissions, staff.roleSlugs)) {
     return { ok: false, message: null, error: "You do not have permission to manage branding." };
+  }
+
+  const rate = await enforceMediaRateLimit({
+    operation: "branding-clear",
+    userId: staff.userId,
+  });
+  if (!rate.allowed) {
+    return { ok: false, message: null, error: rate.errorMessage };
   }
 
   const { branding, migrationPending } = await loadFreshBrandingSettings();

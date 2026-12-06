@@ -17,6 +17,8 @@ export type DatabaseEnvStatus = {
   r2AccessKeyConfigured: boolean;
   r2SecretConfigured: boolean;
   r2PublicUrlConfigured: boolean;
+  upstashRestUrlConfigured: boolean;
+  upstashRestTokenConfigured: boolean;
 };
 
 export type SchemaTableCheck = {
@@ -116,6 +118,10 @@ export function getDatabaseEnvStatus(): DatabaseEnvStatus {
     r2AccessKeyConfigured: Boolean(process.env.R2_ACCESS_KEY_ID?.trim()),
     r2SecretConfigured: Boolean(process.env.R2_SECRET_ACCESS_KEY?.trim()),
     r2PublicUrlConfigured: Boolean(process.env.R2_PUBLIC_URL?.trim()),
+    upstashRestUrlConfigured: Boolean(process.env.UPSTASH_REDIS_REST_URL?.trim()),
+    upstashRestTokenConfigured: Boolean(
+      process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
+    ),
   };
 }
 

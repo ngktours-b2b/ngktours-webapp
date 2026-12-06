@@ -78,6 +78,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS profiles_email_lower_uidx
 CREATE INDEX IF NOT EXISTS profiles_account_type_status_idx
   ON public.profiles (account_type, status);
 
+-- CMS users directory: staff/agent listing ordered by created_at DESC, id DESC
+CREATE INDEX IF NOT EXISTS profiles_account_type_created_id_idx
+  ON public.profiles (account_type, created_at DESC, id DESC)
+  WHERE account_type IN ('staff', 'agent');
+
 CREATE TABLE IF NOT EXISTS public.roles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL UNIQUE
@@ -1952,6 +1957,7 @@ VALUES
   ('cms.content.manage', 'cms', 'cms', 'Manage CMS Content', 'Manage structured site content blocks and banners.'),
   ('cms.media.manage', 'cms', 'cms', 'Manage CMS Media', 'Upload, organize, and manage media assets.'),
   ('cms.smtp.manage', 'cms', 'cms', 'Manage SMTP / Email', 'Configure Resend and Postmark credentials, default provider, and travel email category routing.'),
+  ('cms.upstash.manage', 'cms', 'cms', 'Manage Upstash Redis', 'View Upstash Redis environment status and run connection tests for distributed rate limiting.'),
   ('cms.seo.manage', 'cms', 'cms', 'Manage SEO Metadata', 'Configure SEO metadata, canonical URLs, and OpenGraph tags.'),
   ('cms.navigation.manage', 'cms', 'cms', 'Manage Navigation', 'Manage header, footer, and category navigation menus.'),
   ('cms.blog.manage', 'cms', 'cms', 'Manage Blog', 'Author, publish, and moderate travel blog articles.'),
@@ -1983,6 +1989,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('super_admin', 'cms.content.manage'),
     ('super_admin', 'cms.media.manage'),
     ('super_admin', 'cms.smtp.manage'),
+    ('super_admin', 'cms.upstash.manage'),
     ('super_admin', 'cms.seo.manage'),
     ('super_admin', 'cms.navigation.manage'),
     ('super_admin', 'cms.blog.manage'),
@@ -2004,6 +2011,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('admin', 'cms.content.manage'),
     ('admin', 'cms.media.manage'),
     ('admin', 'cms.smtp.manage'),
+    ('admin', 'cms.upstash.manage'),
     ('admin', 'cms.seo.manage'),
     ('admin', 'cms.navigation.manage'),
     ('admin', 'cms.blog.manage'),
@@ -3117,13 +3125,291 @@ $$;
 -- 4. Least-Privilege Function Execute Grants
 -- ============================================================================
 
+-- Phase 2 performance: paginated CMS/TMS users directory (authorized readers).
+CREATE OR REPLACE FUNCTION public.admin_list_portal_users(
+  p_portal text DEFAULT 'cms',
+  p_tms_subfilter text DEFAULT 'all',
+  p_status text DEFAULT 'all',
+  p_search text DEFAULT NULL,
+  p_page integer DEFAULT 1,
+  p_page_size integer DEFAULT 25
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_portal text := lower(COALESCE(NULLIF(pg_catalog.btrim(p_portal), ''), 'cms'));
+  v_tms_sub text := lower(COALESCE(NULLIF(pg_catalog.btrim(p_tms_subfilter), ''), 'all'));
+  v_status text := lower(COALESCE(NULLIF(pg_catalog.btrim(p_status), ''), 'all'));
+  v_search text := NULLIF(pg_catalog.btrim(COALESCE(p_search, '')), '');
+  v_page integer := GREATEST(1, COALESCE(p_page, 1));
+  v_page_size integer := LEAST(100, GREATEST(1, COALESCE(p_page_size, 25)));
+  v_offset integer;
+  v_total bigint := 0;
+  v_total_pages integer := 0;
+  v_cms_count bigint := 0;
+  v_tms_office_count bigint := 0;
+  v_tms_agent_count bigint := 0;
+  v_users jsonb := '[]'::jsonb;
+  v_like text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('users.read')
+    OR public.current_user_has_permission('users.manage')
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to list portal users'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_portal NOT IN ('cms', 'tms') THEN
+    RAISE EXCEPTION 'invalid_portal' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_tms_sub NOT IN ('all', 'office_staff', 'b2b_agent') THEN
+    RAISE EXCEPTION 'invalid_tms_subfilter' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_status NOT IN ('all', 'active', 'invited', 'suspended', 'deactivated') THEN
+    RAISE EXCEPTION 'invalid_status' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_search IS NOT NULL THEN
+    v_search := pg_catalog.left(v_search, 120);
+    v_like := '%' || pg_catalog.replace(
+      pg_catalog.replace(pg_catalog.replace(v_search, '\', ''), '%', ''),
+      '_',
+      ''
+    ) || '%';
+  END IF;
+
+  v_offset := (v_page - 1) * v_page_size;
+
+  SELECT
+    COALESCE(pg_catalog.count(*) FILTER (
+      WHERE p.account_type = 'staff'
+        AND (
+          EXISTS (
+            SELECT 1
+            FROM public.user_roles ur
+            INNER JOIN public.roles r ON r.id = ur.role_id
+            WHERE ur.user_id = p.id AND r.portal = 'cms'
+          )
+          OR NOT EXISTS (
+            SELECT 1
+            FROM public.user_roles ur
+            INNER JOIN public.roles r ON r.id = ur.role_id
+            WHERE ur.user_id = p.id AND r.portal = 'tms'
+          )
+        )
+    ), 0),
+    COALESCE(pg_catalog.count(*) FILTER (
+      WHERE p.account_type = 'staff'
+        AND EXISTS (
+          SELECT 1
+          FROM public.user_roles ur
+          INNER JOIN public.roles r ON r.id = ur.role_id
+          WHERE ur.user_id = p.id AND r.portal = 'tms'
+        )
+    ), 0),
+    COALESCE(pg_catalog.count(*) FILTER (
+      WHERE p.account_type = 'agent'
+    ), 0)
+  INTO v_cms_count, v_tms_office_count, v_tms_agent_count
+  FROM public.profiles p
+  WHERE p.account_type IN ('staff', 'agent');
+
+  WITH matched AS (
+    SELECT p.id
+    FROM public.profiles p
+    WHERE p.account_type IN ('staff', 'agent')
+      AND (
+        CASE
+          WHEN v_portal = 'cms' THEN
+            p.account_type = 'staff'
+            AND (
+              EXISTS (
+                SELECT 1
+                FROM public.user_roles ur
+                INNER JOIN public.roles r ON r.id = ur.role_id
+                WHERE ur.user_id = p.id AND r.portal = 'cms'
+              )
+              OR NOT EXISTS (
+                SELECT 1
+                FROM public.user_roles ur
+                INNER JOIN public.roles r ON r.id = ur.role_id
+                WHERE ur.user_id = p.id AND r.portal = 'tms'
+              )
+            )
+          ELSE
+            p.account_type = 'agent'
+            OR EXISTS (
+              SELECT 1
+              FROM public.user_roles ur
+              INNER JOIN public.roles r ON r.id = ur.role_id
+              WHERE ur.user_id = p.id AND r.portal = 'tms'
+            )
+        END
+      )
+      AND (
+        v_portal <> 'tms'
+        OR v_tms_sub = 'all'
+        OR (v_tms_sub = 'office_staff' AND p.account_type = 'staff')
+        OR (v_tms_sub = 'b2b_agent' AND p.account_type = 'agent')
+      )
+      AND (v_status = 'all' OR p.status = v_status)
+      AND (
+        v_like IS NULL
+        OR p.full_name ILIKE v_like
+        OR p.email ILIKE v_like
+        OR EXISTS (
+          SELECT 1
+          FROM public.user_roles ur
+          INNER JOIN public.roles r ON r.id = ur.role_id
+          WHERE ur.user_id = p.id
+            AND r.name ILIKE v_like
+        )
+      )
+  )
+  SELECT COALESCE(pg_catalog.count(*), 0)
+  INTO v_total
+  FROM matched;
+
+  v_total_pages := CASE
+    WHEN v_total = 0 THEN 0
+    ELSE pg_catalog.ceil(v_total::numeric / v_page_size::numeric)::integer
+  END;
+
+  WITH matched AS (
+    SELECT
+      p.id,
+      p.email,
+      p.full_name,
+      p.account_type,
+      p.status,
+      p.mfa_enabled,
+      p.mfa_bypass,
+      p.last_login_at,
+      p.created_at
+    FROM public.profiles p
+    WHERE p.account_type IN ('staff', 'agent')
+      AND (
+        CASE
+          WHEN v_portal = 'cms' THEN
+            p.account_type = 'staff'
+            AND (
+              EXISTS (
+                SELECT 1
+                FROM public.user_roles ur
+                INNER JOIN public.roles r ON r.id = ur.role_id
+                WHERE ur.user_id = p.id AND r.portal = 'cms'
+              )
+              OR NOT EXISTS (
+                SELECT 1
+                FROM public.user_roles ur
+                INNER JOIN public.roles r ON r.id = ur.role_id
+                WHERE ur.user_id = p.id AND r.portal = 'tms'
+              )
+            )
+          ELSE
+            p.account_type = 'agent'
+            OR EXISTS (
+              SELECT 1
+              FROM public.user_roles ur
+              INNER JOIN public.roles r ON r.id = ur.role_id
+              WHERE ur.user_id = p.id AND r.portal = 'tms'
+            )
+        END
+      )
+      AND (
+        v_portal <> 'tms'
+        OR v_tms_sub = 'all'
+        OR (v_tms_sub = 'office_staff' AND p.account_type = 'staff')
+        OR (v_tms_sub = 'b2b_agent' AND p.account_type = 'agent')
+      )
+      AND (v_status = 'all' OR p.status = v_status)
+      AND (
+        v_like IS NULL
+        OR p.full_name ILIKE v_like
+        OR p.email ILIKE v_like
+        OR EXISTS (
+          SELECT 1
+          FROM public.user_roles ur
+          INNER JOIN public.roles r ON r.id = ur.role_id
+          WHERE ur.user_id = p.id
+            AND r.name ILIKE v_like
+        )
+      )
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT v_page_size
+    OFFSET v_offset
+  )
+  SELECT COALESCE(
+    pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object(
+        'id', m.id,
+        'email', m.email,
+        'full_name', m.full_name,
+        'account_type', m.account_type,
+        'status', m.status,
+        'mfa_enabled', m.mfa_enabled,
+        'mfa_bypass', m.mfa_bypass,
+        'last_login_at', m.last_login_at,
+        'created_at', m.created_at,
+        'roles', COALESCE((
+          SELECT pg_catalog.jsonb_agg(
+            pg_catalog.jsonb_build_object(
+              'id', r.id,
+              'slug', r.slug,
+              'name', r.name,
+              'portal', r.portal,
+              'scope', r.scope
+            )
+            ORDER BY r.name
+          )
+          FROM public.user_roles ur
+          INNER JOIN public.roles r ON r.id = ur.role_id
+          WHERE ur.user_id = m.id
+        ), '[]'::jsonb)
+      )
+      ORDER BY m.created_at DESC, m.id DESC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_users
+  FROM matched m;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'users', COALESCE(v_users, '[]'::jsonb),
+    'total', v_total,
+    'page', v_page,
+    'page_size', v_page_size,
+    'total_pages', v_total_pages,
+    'summary', pg_catalog.jsonb_build_object(
+      'cms_count', v_cms_count,
+      'tms_office_count', v_tms_office_count,
+      'tms_agent_count', v_tms_agent_count,
+      'tms_count', v_tms_office_count + v_tms_agent_count
+    )
+  );
+END;
+$$;
+
 REVOKE ALL ON FUNCTION
   public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[], boolean, boolean),
   public.admin_delete_portal_user(uuid),
   public.admin_create_portal_role(text, text, text, text, text, uuid[]),
-  public.admin_replace_role_permissions(uuid, uuid[])
+  public.admin_replace_role_permissions(uuid, uuid[]),
+  public.admin_list_portal_users(text, text, text, text, integer, integer)
 FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
@@ -3132,7 +3418,8 @@ GRANT EXECUTE ON FUNCTION
   public.admin_update_portal_user(uuid, text, text, uuid[], boolean, boolean),
   public.admin_delete_portal_user(uuid),
   public.admin_create_portal_role(text, text, text, text, text, uuid[]),
-  public.admin_replace_role_permissions(uuid, uuid[])
+  public.admin_replace_role_permissions(uuid, uuid[]),
+  public.admin_list_portal_users(text, text, text, text, integer, integer)
 TO authenticated;
 
 -- ============================================================================
@@ -4081,6 +4368,10 @@ CREATE TABLE IF NOT EXISTS public.cms_media_assets (
   CONSTRAINT cms_media_assets_object_key_key UNIQUE (object_key)
 );
 
+-- Substring / ILIKE '%term%' search requires pg_trgm GIN (not B-tree).
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+
 CREATE INDEX IF NOT EXISTS cms_media_assets_category_idx
   ON public.cms_media_assets (category, created_at DESC);
 CREATE INDEX IF NOT EXISTS cms_media_assets_destination_idx
@@ -4093,8 +4384,23 @@ CREATE INDEX IF NOT EXISTS cms_media_assets_mime_idx
   ON public.cms_media_assets (mime_type);
 CREATE INDEX IF NOT EXISTS cms_media_assets_status_idx
   ON public.cms_media_assets (status);
+CREATE INDEX IF NOT EXISTS cms_media_assets_status_kind_idx
+  ON public.cms_media_assets (status, media_kind);
+-- Real GIN trigram indexes for Media Library OR search
+-- (original_filename / content_title / alt_text / object_key ILIKE %term%).
+DROP INDEX IF EXISTS public.cms_media_assets_filename_trgm_idx;
 CREATE INDEX IF NOT EXISTS cms_media_assets_filename_trgm_idx
-  ON public.cms_media_assets (original_filename);
+  ON public.cms_media_assets
+  USING gin (original_filename extensions.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS cms_media_assets_content_title_trgm_idx
+  ON public.cms_media_assets
+  USING gin (content_title extensions.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS cms_media_assets_object_key_trgm_idx
+  ON public.cms_media_assets
+  USING gin (object_key extensions.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS cms_media_assets_alt_text_trgm_idx
+  ON public.cms_media_assets
+  USING gin (alt_text extensions.gin_trgm_ops);
 
 DROP TRIGGER IF EXISTS cms_media_assets_set_updated_at ON public.cms_media_assets;
 CREATE TRIGGER cms_media_assets_set_updated_at
@@ -4108,14 +4414,24 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.cms_media_assets TO service_role;
 
 ALTER TABLE public.cms_media_assets ENABLE ROW LEVEL SECURITY;
 
+-- Public/storefront SELECT: ready assets only.
+-- Must NOT call privileged auth helpers — anon has no EXECUTE on them, and a
+-- combined OR expression would deny anonymous reads of ready media.
 DROP POLICY IF EXISTS cms_media_assets_select_ready_public ON public.cms_media_assets;
 CREATE POLICY cms_media_assets_select_ready_public
   ON public.cms_media_assets
   FOR SELECT
   TO anon, authenticated
+  USING (status = 'ready');
+
+-- CMS managers/super-admins: read pending/orphaned/failed (and ready) rows.
+DROP POLICY IF EXISTS cms_media_assets_select_managers ON public.cms_media_assets;
+CREATE POLICY cms_media_assets_select_managers
+  ON public.cms_media_assets
+  FOR SELECT
+  TO authenticated
   USING (
-    status = 'ready'
-    OR public.current_user_is_super_admin()
+    public.current_user_is_super_admin()
     OR public.current_user_has_permission('cms.media.manage')
     OR public.current_user_has_permission('cms.content.manage')
   );
@@ -4355,6 +4671,78 @@ GRANT EXECUTE ON FUNCTION public.admin_touch_cms_media_last_upload() TO authenti
 REVOKE ALL ON FUNCTION public.admin_write_cms_media_audit_log(text, text, jsonb)
 FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_write_cms_media_audit_log(text, text, jsonb) TO authenticated;
+
+-- Phase 2 performance: aggregate media stats in PostgreSQL (authorized CMS managers).
+CREATE OR REPLACE FUNCTION public.admin_get_cms_media_library_stats()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_total_records bigint := 0;
+  v_total_bytes numeric := 0;
+  v_image_count bigint := 0;
+  v_counts_by_kind jsonb := '{}'::jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.media.manage')
+    OR public.current_user_has_permission('cms.content.manage')
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to view media library statistics'
+      USING ERRCODE = '42501';
+  END IF;
+
+  WITH ready AS (
+    SELECT a.file_size, a.media_kind
+    FROM public.cms_media_assets a
+    WHERE a.status = 'ready'
+  ),
+  totals AS (
+    SELECT
+      COALESCE(pg_catalog.count(*), 0)::bigint AS total_records,
+      COALESCE(pg_catalog.sum(r.file_size), 0) AS total_bytes,
+      COALESCE(
+        pg_catalog.count(*) FILTER (WHERE r.media_kind = 'image'),
+        0
+      )::bigint AS image_count
+    FROM ready r
+  ),
+  by_kind AS (
+    SELECT COALESCE(
+      pg_catalog.jsonb_object_agg(k.media_kind, k.kind_count),
+      '{}'::jsonb
+    ) AS counts_by_kind
+    FROM (
+      SELECT r.media_kind, pg_catalog.count(*)::bigint AS kind_count
+      FROM ready r
+      GROUP BY r.media_kind
+    ) k
+  )
+  SELECT t.total_records, t.total_bytes, t.image_count, b.counts_by_kind
+  INTO v_total_records, v_total_bytes, v_image_count, v_counts_by_kind
+  FROM totals t
+  CROSS JOIN by_kind b;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'total_records', COALESCE(v_total_records, 0),
+    'total_bytes', COALESCE(v_total_bytes, 0),
+    'image_count', COALESCE(v_image_count, 0),
+    'counts_by_kind', COALESCE(v_counts_by_kind, '{}'::jsonb),
+    'source', 'database_metadata'
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_get_cms_media_library_stats()
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_get_cms_media_library_stats() TO authenticated;
 
 -- ============================================================================
 
@@ -5294,5 +5682,35 @@ SET name = EXCLUDED.name,
     text_body = EXCLUDED.text_body,
     is_active = EXCLUDED.is_active,
     updated_at = now();
+
+-- ============================================================================
+-- CMS Upstash Redis settings permission (env-managed; CMS page + connection test)
+-- ============================================================================
+
+INSERT INTO public.permissions (code, module, portal, name, description)
+VALUES (
+  'cms.upstash.manage',
+  'cms',
+  'cms',
+  'Manage Upstash Redis',
+  'View Upstash Redis environment status and run connection tests for distributed rate limiting.'
+)
+ON CONFLICT (code) DO UPDATE
+SET module = EXCLUDED.module,
+    portal = EXCLUDED.portal,
+    name = EXCLUDED.name,
+    description = EXCLUDED.description;
+
+WITH desired_mappings (role_slug, permission_code) AS (
+  VALUES
+    ('super_admin', 'cms.upstash.manage'),
+    ('admin', 'cms.upstash.manage')
+)
+INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
+SELECT r.id, p.id, NULL
+FROM desired_mappings dm
+INNER JOIN public.roles r ON r.slug = dm.role_slug
+INNER JOIN public.permissions p ON p.code = dm.permission_code
+ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 NOTIFY pgrst, 'reload schema';

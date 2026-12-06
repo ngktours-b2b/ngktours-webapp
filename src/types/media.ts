@@ -125,6 +125,8 @@ export type MediaLibraryStats = {
   totalRecords: number;
   totalBytes: number;
   imageCount: number;
+  /** Counts grouped by media_kind (from DB aggregation). */
+  countsByKind: Partial<Record<MediaKind, number>>;
   source: "database_metadata";
 };
 

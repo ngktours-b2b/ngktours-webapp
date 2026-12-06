@@ -8,7 +8,7 @@ import {
   loadMediaStorageSettings,
 } from "@/lib/cms/media";
 import { canManageMediaStorageSettings } from "@/lib/media/permissions";
-import { consumeRateLimit } from "@/lib/media/rate-limit";
+import { enforceMediaRateLimit } from "@/lib/media/rate-limit";
 import { testR2Connection } from "@/lib/media/r2-service";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { mapSafeAdminError } from "@/lib/validation/cms";
@@ -55,6 +55,18 @@ export async function saveMediaStorageSettingsAction(
       ok: false,
       message: null,
       error: "You do not have permission to manage media storage settings.",
+    };
+  }
+
+  const rate = await enforceMediaRateLimit({
+    operation: "storage-settings",
+    userId: staff!.userId,
+  });
+  if (!rate.allowed) {
+    return {
+      ok: false,
+      message: null,
+      error: rate.errorMessage,
     };
   }
 
@@ -115,16 +127,15 @@ export async function testMediaStorageConnectionAction(): Promise<StorageSetting
     };
   }
 
-  const rate = consumeRateLimit({
-    key: `media-storage-test:${staff!.userId}`,
-    limit: 10,
-    windowMs: 60_000,
+  const rate = await enforceMediaRateLimit({
+    operation: "storage-test",
+    userId: staff!.userId,
   });
   if (!rate.allowed) {
     return {
       ok: false,
       message: null,
-      error: "Too many connection tests. Please wait a moment and try again.",
+      error: rate.errorMessage,
     };
   }
 

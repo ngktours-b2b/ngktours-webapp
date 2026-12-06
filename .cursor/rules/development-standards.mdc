@@ -1,180 +1,121 @@
 ---
-description: Permanent TypeScript, React, CSS, security, data integrity, testing, and quality standards for NGK Tours
+description: Permanent TypeScript, React, CSS, security, media, auth, testing, and quality standards for NGK Tours
 alwaysApply: true
 ---
 
 # NGK Tours — Development & Quality Standards
 
-## Change Control & Regression Prevention
+## Change Control
 
-- **Preserve existing UI**: Never redesign existing layouts, visual styling, or user flows unless explicitly requested.
-- **Protect business rules**: Never modify pricing formulas, promo codes, tax/VAT rates, hold timers, or booking state transitions without explicit authorization.
-- **Refactor safely**: Preserve all existing functionality, URLs, query parameter formats, and active storage keys when refactoring.
-- **Work in small, controlled phases**: Keep each change scoped, inspect affected files before editing, and avoid mixing unrelated refactors with feature work.
-- **No unnecessary dependencies**: Do not install new npm packages unless explicitly approved; use built-in platform APIs and existing project utilities.
+- Preserve existing UI, URLs, query params, and storage keys unless explicitly asked to change them.
+- Never change pricing formulas, promo/tax/VAT rates, hold timers, or booking state transitions without authorization.
+- Work in small phases; inspect before editing; do not mix unrelated refactors.
+- Do not install new npm packages unless explicitly approved.
+- Do not modify or delete anything inside `refrence-template/`.
 
-## TypeScript Best Practices
+## Application development
 
-- Respect `"strict": true` in `tsconfig.json`. Never use `any` or suppress errors with `@ts-ignore` / `@ts-expect-error`.
-- Define and reuse domain models in `src/types/`; keep component props and service contracts explicitly typed.
-- Use the `@/*` path alias for imports from `src/` (relative imports are fine for sibling files in the same folder).
-- Validate and narrow untrusted data (URL `searchParams`, request payloads, supplier responses, `JSON.parse` from storage, numeric inputs) with safe defaults and bounds.
+### TypeScript
+- Respect `"strict": true`. Never use `any` or `@ts-ignore` / `@ts-expect-error`.
+- Model domains in `src/types/`; type props and service contracts explicitly.
+- Use `@/*` for `src/` imports.
 
-## React Best Practices
+### Next.js App Router
+- Read installed docs under `node_modules/next/dist/docs/` before framework-specific code.
+- `params` / `searchParams` are `Promise`s — `await` them in Server Components.
+- Prefer Server Components; add `"use client"` only at interactive boundaries.
+- Keep route files thin (metadata, CSS imports, data wiring).
+- Provide `loading.tsx` / `not-found.tsx` for dynamic detail segments where applicable.
+- Preserve `export const instant = false` on booking/invoice provider layouts.
 
-- Use functional components and standard React 19 hooks cleanly.
-- Use `useEffect` for legitimate synchronization with external systems (DOM measurements, browser listeners, subscriptions, timers), and always return cleanup functions. Avoid calling `setState` inside `useEffect` merely to detect client hydration or derive state from props; use `useIsClient()` for client gating and compute derived values directly or with `useMemo`.
-- Guard context hooks (`useCart`, booking store hooks) with explicit errors when called outside their provider.
+### Server Actions & APIs
+- Authenticate and authorize on the server for every protected mutation.
+- Never trust client-submitted prices, totals, availability, or payment/booking status.
+- Keep `service_role` and R2/SMTP secrets server-only (`import "server-only"` where appropriate).
 
-## CSS Maintainability & Responsive Design
+### Validation (current vs planned)
+- **Current (implemented)**: validate with typed helpers in `src/lib/validation/*` (bounds, enums, UUIDs, emails).
+- **Planned (not installed)**: Zod may be adopted later with explicit package approval. Do not claim Zod is in use today. Do not invent a second validation stack without approval.
 
-- Reuse design tokens (`--color-*`, spacing, radii, shadows) from `src/styles/common/tokens/variables.css` instead of hardcoding duplicate values.
-- Prefer existing shared utility/funnel classes over adding redundant selectors. Avoid `!important` and inline styles except for dynamic runtime values (e.g., measured tab indicator coordinates).
-- Verify responsive behavior across mobile, tablet, and desktop viewports — including horizontal carousels, filter sidebars, booking summaries, and mobile sticky price bars — without introducing horizontal page overflow.
+### Error handling & logging
+- Return clear, non-leaky user errors from Server Actions.
+- Never log credentials, JWTs, API keys, payment payloads, or unmasked PII.
+- Sensitive admin actions should flow through trusted audit RPCs / `audit_logs`.
 
-## Accessibility
+### Components & CSS
+- Reuse `src/components/ui/*`, shared funnel shells, and design tokens (`src/styles/common/tokens/variables.css`).
+- Follow `src/styles/ARCHITECTURE.md` (common / categories / pages). Prefer logical CSS properties for RTL readiness.
+- No `!important` or decorative inline styles except dynamic runtime values.
 
-- Use semantic HTML (`<header>`, `<nav>`, `<main>`, `<section>`, `<article>`, `<button>`, `<a>`). Never use clickable `<div>` elements for actions or navigation.
-- Provide `aria-label` on icon-only buttons and landmark navs (e.g., breadcrumbs with `aria-current="page"`), `aria-hidden` on decorative SVGs/overlays, and proper `<label htmlFor>` associations on form controls.
-- Maintain keyboard navigation and focus management in tabs, dropdowns, date pickers, and modals.
-- Provide meaningful `alt` text on content images and `alt=""` on purely decorative images.
+### Accessibility
+- Semantic HTML; no clickable `<div>`s for actions.
+- `aria-label` on icon-only controls; associate labels with inputs; keep keyboard focus usable.
 
-## Security Standards
+## Authentication & authorization
 
-### 1. Secrets & Key Management
-- Keep all secrets, database credentials, supplier API keys/tokens, payment credentials, and Supabase `service_role` keys strictly server-side (environment variables / secret manager); never expose them to client bundles (`NEXT_PUBLIC_*` must only hold public keys like Supabase `anon` key) or mobile app binaries.
-- Never hardcode secrets, tokens, or test credentials in source code, comments, or Cursor-generated mocks.
-- For future external APIs and supplier integrations, authenticate internal service-to-service requests using HMAC signatures or mTLS rather than static shared keys where supported.
+### Implemented today
+- Supabase Auth with SSR cookie sessions (`@supabase/ssr`) — no JWTs in `localStorage`.
+- CMS access via verified staff context + permission codes (`users.*`, `cms.*.manage`, etc.).
+- RLS on foundational and CMS tables; privileged writes via `SECURITY DEFINER` RPCs with explicit permission checks.
+- **Email OTP MFA** for staff/agent login (`mfa_enabled` / `mfa_bypass` on profiles). Super Admin can toggle bypass.
+- **Rate limiting**: Upstash Redis when configured; in-memory fallback for auth/local/dev (`enforceRateLimit`). CMS media mutations use `enforceMediaRateLimit` and **fail closed in production** if Upstash is missing or unavailable.
+- **B2B registration**: storefront OTP verification → `invited` agent → admin approve/reject + email templates.
 
-### 2. Authentication & Session Security (Web & Mobile)
-- Enforce authentication and authorization on the server for all protected routes, Server Actions, and API endpoints; never rely solely on client-side route guards.
-- **Web (Next.js + Supabase SSR):** Manage sessions exclusively via `HttpOnly`, `Secure`, `SameSite=Lax` cookies (`@supabase/ssr`). Never store JWTs or refresh tokens in `localStorage` or `sessionStorage`.
-- **Mobile (React Native / Expo):** Store tokens exclusively in hardware-backed encrypted storage (`expo-secure-store` / iOS Keychain / Android Keystore); never use unencrypted `AsyncStorage` for credentials or tokens.
-- Enforce MFA (TOTP/WebAuthn) for administrative/staff accounts and use short-lived JWTs with refresh token rotation enabled.
+### Planned / not implemented
+- TOTP / WebAuthn MFA (document as future; do not claim shipped).
+- Mobile Expo secure-store token storage (future mobile app only).
+- Column-level PII encryption via Supabase Vault (future requirement for highly sensitive fields).
 
-### 3. Database & Authorization (Supabase PostgreSQL & RLS)
-- Enable **Row-Level Security (RLS)** on 100% of database tables (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) with a default-deny posture; never leave tables public without explicit policies.
-- Protect customer bookings, invoices, and personal information from unauthorized access (IDOR prevention) by scoping queries via `auth.uid()` in RLS policies and verifying resource ownership on the server.
-- Restrict the Supabase `service_role` client strictly to isolated server-side administrative workflows and webhooks; default to scoped user clients for user-initiated actions.
-- Use parameterized queries via the Supabase client or typed ORMs (Drizzle/Prisma); never concatenate user input into raw SQL strings.
-- Encrypt highly sensitive PII/credentials at the column level (Supabase Vault / `pgsodium`) in addition to encryption at rest and TLS 1.3 in transit.
+### Mandatory RBAC discipline
+Any CMS/TMS capability add/remove must ship a grantable permission checkbox:
+1. Seed `permissions` + `role_permissions` in both schema files.
+2. Add code to `PERMISSION_CODES` in `src/types/rbac.ts`.
+3. Enforce on routes, Server Actions, and nav.
+4. On removal, clean SQL + TypeScript. Report patch apply requirement.
 
-### 4. Business Logic Integrity (Bookings, Payments & Suppliers)
-- **Zero-Trust Client Pricing:** Never trust client-submitted prices, totals, taxes, discounts, promo codes, availability, or booking/payment status — recompute and verify all amounts and availability authoritatively on the server against database/supplier records before creating payment intents or confirming bookings.
-- **Webhook & Callback Verification:** Cryptographically verify signatures (e.g., Stripe, payment gateways, supplier webhooks) and enforce idempotency keys before updating booking or invoice statuses.
+## Media management (Cloudflare R2)
 
-### 5. Input Validation, XSS & Edge Protection (Next.js + Redis)
-- Validate and sanitize all user, webhook, and external supplier API inputs on the server using strict **Zod** schemas (enforcing types, lengths, formats, and enums) before processing.
-- Sanitize any user-generated HTML/rich text with `DOMPurify` before rendering; avoid `dangerouslySetInnerHTML`.
-- Apply distributed sliding-window **rate limiting via Redis** (Upstash) to sensitive operations: authentication (`/login`, `/signup`, `/reset-password`), booking submissions, payment attempts, coupon/lookup endpoints, and public APIs.
-- Maintain strict HTTP security headers in `next.config.js` (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
+### Implemented
+- Public/CMS media only in R2 (`src/lib/media/*`); object keys in `cms_media_assets`.
+- Server-side credentials; short-lived presigned uploads after CMS permission checks.
+- MIME allowlists + **magic-byte** verification (`detectMimeFromBytes`).
+- File-size limits from `cms_media_storage_settings`.
+- Central public URL helper (`media-url.ts`); no Supabase Storage for public media.
+- Media library stats via DB aggregation RPC (`admin_get_cms_media_library_stats`).
+- Gallery search uses substring `ILIKE`; indexes use `pg_trgm` GIN where justified.
 
-### 6. File Storage & Media Security (Cloudflare R2 & Private Documents)
-- Public website / CMS media: Store branding, logos, icons, favicons, tour images, hotel images, transfer images, package galleries, destination images and other public CMS-managed assets in **Cloudflare R2 only**. Do not use Supabase Storage for website or CMS media.
+### Rules
+- Never expose R2 secrets to the browser.
+- Never put passports/IDs in public R2; private documents need a separate approved provider (planned).
+- Verify ownership/association before delete; do not delete R2 objects solely because a DB write failed.
+- Do not use bucket listing as the media catalogue.
 
-- Private customer documents: When passport/ID or other sensitive uploads are implemented, use a separate approved **private** storage provider. Do not invent Supabase Storage media buckets for public assets.
+## Email (CMS SMTP)
 
-- Never store sensitive customer documents in publicly accessible R2 buckets.
+- Every outbound email feature must add an `EMAIL_TEMPLATE_CATALOG` entry and send via `sendEmail({ category, templateKey, variables })`.
+- Prefer seeding `cms_email_templates` in both schema files. Never hardcode the only body in feature code or call providers directly.
 
-- Generate short-lived R2 presigned upload URLs on the server for authorized CMS uploads. Never expose R2 secret access keys to browsers or mobile applications.
+## Database workflow (summary)
 
-- Authenticate and authorize every upload request. Validate the user's CMS role and permissions before issuing an upload URL.
-- Restrict upload permissions to the intended bucket and allowed object-key prefix. Do not allow arbitrary bucket access.
-- Validate file MIME types using file signatures/magic bytes, not extensions alone.
-- Enforce strict file-size limits, allowed file types and image dimension limits.
-- Sanitize filenames and use controlled object-key generation. Never directly trust a client-provided storage path.
-- Configure R2 CORS to allow only approved application origins and required HTTP methods.
-- Do not allow unauthorized public access or bucket listing.
-- Use public R2 URLs only for intentionally public media.
-- Use short-lived signed URLs for private objects, generated only after server-side authorization.
-- Store object keys and relevant metadata in the database. Do not expose storage credentials or use hardcoded storage URLs throughout components.
-- Implement safe replacement and deletion workflows. Verify object ownership and database associations before deleting media.
-- Do not log upload authorization tokens, presigned URLs, secret credentials or sensitive document information.
-- Ensure upload failures, interrupted uploads and orphaned objects are handled safely.
+- Update **only** `database-ngk.sql` + `database-ngk-patch.sql` for schema changes.
+- Full details: `.cursor/rules/database-standards.mdc`.
+- Never assume a patch is applied to Supabase without operator confirmation.
 
-### 7. Future External APIs & Mobile App Hardening
-- **External APIs:** Validate the exact same Supabase JWT via JWKS rather than creating separate auth systems; enforce outbound SSRF protections (allowlisted domains/IPs) when calling external supplier APIs.
-- **Mobile App (React Native):** Enforce TLS certificate pinning for API requests, integrate device integrity checks (Apple App Attest / Google Play Integrity) on sensitive endpoints, and mask sensitive screens in the OS app switcher.
+## Performance (CMS / data access)
 
-### 8. Safe Logging & Audit Trails
-- **Log Safely:** Never log credentials, JWTs, API keys, payment card/gateway payloads, or unmasked PII (emails, phone numbers, passport/ID numbers) in console logs, error trackers (Sentry), or analytics.
-- Maintain an append-only `audit_logs` table (no `UPDATE` or `DELETE` permissions) recording `actor_id`, `action`, `resource_type`, `resource_id`, `ip_address`, and `timestamp` for all booking edits, refunds, role changes, and data exports.
+- Avoid unbounded selects of large tables into Node.
+- Paginate large directories (users directory pattern).
+- Aggregate statistics in PostgreSQL.
+- Index from real operators (`eq`, `ilike %x%`, sort columns) — no speculative indexes.
 
-## Database & Data Integrity
+## Testing & verification
 
-- Keep database access strictly server-side.
-- Enforce relational integrity and query performance with appropriate foreign keys, constraints, and indexes.
-- Wrap related multi-step database writes (e.g., booking creation, inventory/hold updates, payment recording) in transactions.
-- Enforce idempotency and duplicate prevention on booking and payment operations.
-- Preserve immutable/auditable booking and payment history; avoid destructive overwrites of completed records.
-- Apply consistent server-side validation and structured error handling across all persistence operations.
+Before completing code changes:
+1. `npm run lint` — fix issues introduced by the change.
+2. `npm test` when touching covered helpers.
+3. `npm run build` when practical for type/bundle verification.
+4. Manually verify affected flows.
 
-### Schema update workflow (`database-ngk.sql` + `database-ngk-patch.sql` only)
+## Final reporting
 
-Always maintain **exactly two** schema files whenever a feature needs database changes (add, change, or remove):
-
-1. **`database-ngk.sql`** — FULL consolidated schema (complete source of truth for a new/empty database).
-2. **`database-ngk-patch.sql`** — SMALL incremental patch containing **only** the SQL for the latest feature change. Replace this file’s contents on every DB change so the operator can apply just the delta.
-
-Do **not** create a third copy under `supabase/migrations/` for new DB work. Existing files in that folder are legacy history only.
-
-Workflow rules:
-- Whenever a feature adds/changes tables, columns, RLS, functions/RPCs, grants, seeds, or storage bucket DDL, update the matching section in `database-ngk.sql` and replace `database-ngk-patch.sql` with that feature’s incremental SQL.
-- Whenever a feature is **removed**, update `database-ngk.sql` with guarded drops for orphaned objects and replace `database-ngk-patch.sql` with those drop/cleanup statements.
-- Prefer additive/idempotent create/alter statements for new work (`IF NOT EXISTS`, `ON CONFLICT`, `CREATE OR REPLACE`, guarded `DROP POLICY IF EXISTS` + recreate). Use deliberate, guarded drops only when removing a retired feature. Never put credentials or secrets in these files.
-- Also update `src/types/database.types.ts` (and related permission/type seeds in app code) so TypeScript stays aligned with the schema after both additions and removals.
-- **Operator apply path**: run `database-ngk-patch.sql` in the **Supabase SQL Editor** for an existing database. Use full `database-ngk.sql` only when bootstrapping a new empty database.
-- **Mandatory task reporting**: if the task changed any DB objects, the final result **must** explicitly notify that a schema update is required and name the two files (`database-ngk.sql` and `database-ngk-patch.sql`).
-
-### CMS / TMS RBAC permission checkboxes (mandatory with every feature)
-
-Whenever a CMS, TMS, or admin feature is **added or removed**, keep Roles & RBAC (`/cmsadmin/dashboard/rbac`) in sync so Super Admin / Admin can always update who may use that feature:
-
-- **Add feature**: create a dedicated permission code; seed `permissions` + `role_permissions` (at least `super_admin`, usually `admin`) in both schema files; add the code to `PERMISSION_CODES` in `src/types/rbac.ts`; enforce it on routes, Server Actions, and CMS nav; verify it shows as a checkbox in the RBAC UI (permissions are DB-driven via `loadPortalRbacData()`).
-- **Remove feature**: remove the permission seed/mappings from both schema files, remove it from `PERMISSION_CODES` and all guards/nav, and include cleanup SQL in the patch.
-- Do not ship gated features that only Super Admin can use by hardcoding role checks unless the capability is true break-glass system governance.
-- In the task final report, name the new/removed permission code(s) and remind the operator to apply `database-ngk-patch.sql` so the RBAC checkboxes update in the live database.
-
-## API & Supplier Integration
-
-- Isolate external supplier integrations behind dedicated adapters/service layers and keep supplier credentials strictly server-side.
-- Normalize external supplier payloads into internal TypeScript models before exposing them to application logic or UI.
-- Handle timeouts, network failures, and malformed supplier responses gracefully with clear fallback/error states.
-- Explicitly distinguish live availability/quote results from confirmed bookings.
-- Use safe retry strategies (e.g., bounded retries on idempotent reads only; never blindly retry non-idempotent booking or payment mutations without idempotency guarantees).
-
-## Error Handling & Browser Storage Resilience
-
-- Current frontend-only `window.localStorage` persistence is temporary; wrap all browser storage reads/writes in `typeof window !== "undefined"` checks and `try/catch` blocks so private browsing, quota limits, or corrupted JSON never crash the UI.
-- Never treat browser storage as the permanent source of truth for bookings, payments, or customer records; transition critical business state to server-side persistence as backend modules are introduced.
-- Use `notFound()` for unknown slugs and render clear empty/expired-session recovery states on booking, cart, checkout, and invoice pages.
-- Validate required form fields (lead guest, travellers, dates, promo codes) with clear inline feedback before advancing funnel steps.
-
-## Performance Optimization
-
-- Use `next/image` with accurate `sizes` attributes; set `priority` only on above-the-fold hero images.
-- Keep route bundles lean by importing only route-needed CSS and keeping non-interactive markup in Server Components.
-- Avoid eagerly mounting hidden heavy panels (follow the lazy-mount pattern in `HeroSection.tsx`).
-
-## Testing, Validation & Build Verification
-
-Before completing any code change:
-1. Run `npm run lint` and fix all ESLint errors and warnings introduced by the change.
-2. Run `npm run build` to verify TypeScript compilation, Next.js 16 rendering/bundling, and Turbopack CSS compilation succeed cleanly.
-3. Manually verify affected routes and user flows (including responsive layout and empty/error states) whenever UI or funnel logic changes.
-
-As automated testing is introduced for full-stack development, cover:
-- Unit tests for pricing, taxes, discounts, and business calculations.
-- Integration tests for database and API operations.
-- Authentication and authorization tests.
-- Booking and payment lifecycle tests (including idempotency).
-- Supplier failure, timeout, and recovery tests.
-- End-to-end tests for critical booking and checkout workflows.
-
-## Final Reporting
-
-At the end of every task, concisely report:
-- Exact files created, modified, or deleted (and confirm if no application source files were touched when doing documentation/config work).
-- Commands executed (`npm run lint`, `npm run build`, etc.) and their results unless its manadatory to do to see the new change.
-- Any remaining risks, follow-ups, or unverified areas.
-- **If the task changed the database**: explicitly notify that a schema update is required. Name the two artifacts (`database-ngk.sql` and `database-ngk-patch.sql`) and tell the operator to run `database-ngk-patch.sql` in the Supabase SQL Editor.
+Report files touched, commands/results, risks, and — if DB changed — that the operator must apply `database-ngk-patch.sql` in the Supabase SQL Editor. For documentation-only work, state that no application/SQL/config/dependency files changed.

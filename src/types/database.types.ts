@@ -843,6 +843,21 @@ export type Database = {
         };
         Returns: undefined;
       };
+      admin_get_cms_media_library_stats: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      admin_list_portal_users: {
+        Args: {
+          p_page?: number;
+          p_page_size?: number;
+          p_portal?: string;
+          p_search?: string | null;
+          p_status?: string;
+          p_tms_subfilter?: string;
+        };
+        Returns: Json;
+      };
       admin_delete_portal_user: {
         Args: {
           p_user_id: string;

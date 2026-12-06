@@ -6,7 +6,8 @@ const buckets = new Map<string, RateBucket>();
 
 /**
  * Process-local sliding-window limiter.
- * Used as Upstash fallback for auth and for CMS media mutation limits.
+ * Used as Upstash fallback for auth and for CMS media limits in local/dev/test only.
+ * Production media mutations must use Upstash via `enforceMediaRateLimit` (fail-closed).
  */
 export function consumeRateLimit(options: {
   key: string;

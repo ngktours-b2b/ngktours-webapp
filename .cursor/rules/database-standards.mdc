@@ -1,0 +1,84 @@
+---
+description: Mandatory Supabase PostgreSQL schema, RLS, RPC, performance, and future booking/payment database standards for NGK Tours
+alwaysApply: true
+---
+
+# NGK Tours — Database Standards
+
+Distinguish **mandatory** (must follow) from **recommended** (should follow when practical).
+
+## Schema & migrations (mandatory)
+
+- Maintain **exactly two** schema artifacts for new work:
+  1. `database-ngk.sql` — FULL consolidated schema (bootstrap empty DBs).
+  2. `database-ngk-patch.sql` — SMALL latest incremental patch only (replace contents each change).
+- Do **not** add new migrations under `supabase/migrations/` (legacy history only).
+- Keep full schema and patch consistent for the same change.
+- Prefer idempotent SQL: `IF NOT EXISTS`, `ON CONFLICT`, `CREATE OR REPLACE`, guarded `DROP POLICY IF EXISTS` + recreate.
+- Removals require guarded drops in **both** files for orphaned tables, policies, functions, grants, and seeds.
+- Sync `src/types/database.types.ts` (and permission seeds) with schema changes.
+- Document patch prerequisites and safe apply notes in the patch header.
+- **Never assume** a patch is applied to live Supabase — verify or treat as pending (`migrationPending` patterns).
+- Never execute destructive SQL (DROP TABLE data, TRUNCATE, mass DELETE) without explicit operator approval.
+- Never put credentials/secrets in SQL files.
+- Task reports that touch DB **must** tell the operator to run `database-ngk-patch.sql` in the Supabase SQL Editor.
+
+## Security (mandatory)
+
+- Enable **RLS** on every table holding protected or multi-tenant data; default deny unless a policy grants access.
+- Use least-privilege `GRANT`/`REVOKE`; revoke `PUBLIC` execute on privileged functions.
+- Privileged admin RPCs must check auth (`auth.uid()`) and permissions (`current_user_has_permission` / super-admin helpers) inside the function.
+- `SECURITY DEFINER` functions **must**:
+  - `SET search_path = ''`
+  - Use fully qualified names (`public.table`, `pg_catalog.fn`)
+  - Perform explicit authorization before privileged reads/writes
+- Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; never expose to browsers or `NEXT_PUBLIC_*`.
+- Do not bypass RLS by “trusting the client” or shipping service-role to the browser.
+- Record sensitive administrative mutations through trusted audit helpers / append-only `audit_logs` (no client-driven UPDATE/DELETE on audit rows).
+
+## Query performance (mandatory unless noted)
+
+- **Avoid unbounded queries** that pull entire large tables into Node.js.
+- Use **database-side aggregation** for statistics (pattern: `admin_get_cms_media_library_stats`).
+- Use **server-side pagination** for large directories/catalogues (pattern: `admin_list_portal_users`; stable `ORDER BY` + tie-breaker id).
+- Add indexes only when justified by real filter/sort/join operators.
+- Avoid redundant/duplicate indexes; rename misleading index names when replacing them.
+- Use `pg_trgm` + GIN **only** when substring / `ILIKE '%term%'` search needs it (Media Library search).
+- **Recommended**: review plans with `EXPLAIN (ANALYZE, BUFFERS)` for hot paths after indexes/RPC changes.
+- Prefer counting/filtering in SQL over shipping rows for client-side reduce/filter.
+
+## Transactions & financial integrity (future booking/payment — mandatory when built)
+
+These are **requirements for future work**, not claims that booking/payment tables exist today:
+
+- Wrap multi-step booking/payment writes in database transactions.
+- Use idempotency keys for payment intents and booking confirmations.
+- Persist historical price snapshots (do not rely on live catalog price after booking).
+- Track payment attempts, confirmations, failures, and refunds as explicit records/states.
+- Maintain explicit booking and payment state transitions (no silent overwrites).
+- Store supplier references and confirmation status when suppliers are involved.
+- Prevent duplicate bookings and duplicate payment processing.
+- Never treat a browser-side success message as proof of payment — server/webhook verification is authoritative.
+
+## Database operations
+
+### Mandatory
+- Separate Supabase projects/environments for local/preview/production as available.
+- Restrict production DB access to operators; agents must not apply live SQL without explicit approval.
+- Prefer pooled connection strings for server runtimes (Supabase pooler) when using direct Postgres clients.
+
+### Recommended
+- Document backup/recovery expectations for the Supabase project (PITR / scheduled backups per plan).
+- Monitor slow queries and unused indexes as traffic grows.
+- Re-run `EXPLAIN` after significant data-volume growth on CMS media and user tables.
+
+## Current Phase 2 performance objects (implemented in schema files)
+
+When documenting or extending CMS performance paths, know these exist in `database-ngk.sql` / latest patch:
+
+- `admin_get_cms_media_library_stats()`
+- `admin_list_portal_users(...)`
+- `pg_trgm` extension + GIN indexes on media search columns
+- Supporting indexes: `cms_media_assets_status_kind_idx`, `profiles_account_type_created_id_idx`
+
+Live behavior still depends on the operator applying the latest `database-ngk-patch.sql`.

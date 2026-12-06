@@ -1,218 +1,131 @@
 ---
-description: Permanent Next.js, React, CSS, multi-category, and full-stack transition architecture rules for NGK Tours
+description: Permanent Next.js, CMS/TMS/ERP direction, media, i18n, multi-currency, and full-stack transition architecture for NGK Tours
 alwaysApply: true
 ---
 
 # NGK Tours — Project Architecture
 
-## Current vs. Planned Architecture
+## Current vs planned (do not conflate)
 
-- **Implemented today (frontend-only)**: Static mock catalogs (`src/data/mock/`) and client-side `localStorage` (`src/services/*/storage.ts`) power all current funnels. Do not fabricate or assume live backend endpoints, databases, or auth guards exist today.
-- **Planned (full-stack phase)**: Backend services, database persistence, authentication, payment gateway, and supplier integrations will be introduced progressively.
-- **Requires approval first**: Do not lock the codebase into an unapproved database, backend framework, hosting provider, authentication provider, or API architecture. Follow approved architectural decisions and update `AGENTS.md` when they are adopted.
-- **Inspect first & avoid overengineering**: Read existing routes, components, types, and styles before proposing changes. Prefer simple, direct implementations matching existing patterns.
+### Implemented today
+- **Public storefront commerce**: mock catalogs (`src/data/mock/`) + `localStorage` cart/booking/invoice persistence.
+- **Platform backends**: Supabase Auth/Postgres/RLS/RBAC; CMS branding, media (R2), SMTP/email; staff & B2B login with email-OTP MFA; rate limiting (Upstash or memory).
+- **CMS performance helpers**: DB-side media stats + paginated users directory (require latest SQL patch applied).
 
-## Frontend-to-Full-Stack Transition
+### Planned (not shipped)
+- Live inventory, payments, refunds, supplier APIs, server-persisted cart/bookings.
+- Full TMS/ERP operational modules, partner external APIs.
+- Complete i18n message catalogs + locale routing; centralized FX conversion service.
+- Private customer document storage (separate from public R2).
 
-- Treat mock data and `localStorage`-based **business persistence** as temporary frontend-only implementations:
-  - Mock business data will progressively be replaced by database-backed data and supplier APIs.
-  - `localStorage`-based business persistence (cart, booking sessions, bookings) will progressively be replaced by server-side persistence.
-- Browser storage may remain for harmless UI preferences and temporary non-critical state (e.g., currency/language selection, local UI toggles).
-- Never remove working frontend functionality before its backend replacement is implemented and tested.
+### Approval gate
+Do not lock in an unapproved database host, auth provider, payment gateway, or API shape. Document proposals; update `AGENTS.md` when adopted. Inspect existing code before inventing parallel patterns.
 
-## Backend Architecture Principles (Planned Phase)
+## Intended product architecture (approved direction)
 
-When implementing approved backend modules:
-- Keep database access strictly server-side behind defined API/service contracts between frontend and backend.
-- Enforce authentication, authorization, and validation of prices, availability, bookings, and payment status on the server.
-- Isolate external supplier integrations behind dedicated adapter/service layers.
-- Use type-safe data contracts and structured server-side error handling and logging.
-- **Schema apply path (two files only)**: When a feature needs database changes (add, change, or remove), update **exactly two files**: `database-ngk.sql` (full consolidated schema) and `database-ngk-patch.sql` (small incremental patch for that change only; replace contents each time). Do **not** add a third copy under `supabase/migrations/` for new work. For removed features, include SQL that drops orphaned tables and related objects in both files so they are deleted from Supabase. The operator runs `database-ngk-patch.sql` in the Supabase SQL Editor for existing databases (full `database-ngk.sql` only for new empty DBs). Always mention the required schema update in the task final report.
-- **RBAC permission checkboxes with every feature**: Any new/removed CMS or TMS capability must include a matching permission seed so it appears as a grantable checkbox under **CMS → Roles & RBAC**. Seed `permissions` + default `role_permissions` (super_admin / admin as appropriate), update `PERMISSION_CODES` in `src/types/rbac.ts`, enforce the permission in app code/nav, and on removal clean the permission from schema + TypeScript. Admins must always be able to grant new feature access to other roles without a code change.
+| Layer | Role |
+|---|---|
+| **Next.js storefront** | Public discovery + booking UX (today mock-backed) |
+| **CMS** (`/cmsadmin`) | Content, branding, media, SMTP, users, RBAC |
+| **TMS** | Tours, packages, hotels, transfers operations (login exists; deep modules planned) |
+| **ERP / office** | Finance/ops capabilities (planned) |
+| **Supabase** | Auth + PostgreSQL + RLS |
+| **Cloudflare R2** | Public website/CMS media only |
+| **Vercel** | Hosting / previews |
+| **Upstash Redis** | Distributed rate limiting when configured; required for production CMS media mutations (fail-closed) |
 
----------------------------
+## Frontend → full-stack transition
+
+- Replace mock catalogs and `localStorage` **business** state gradually with server persistence.
+- Keep harmless UI prefs (language/currency toggles) in browser storage if needed.
+- Never remove a working frontend funnel before its backend replacement is ready.
+
+## Backend principles (when building approved modules)
+
+- Server-side authz and price/availability validation.
+- Category-specific booking rules (Tours / Hotels / Transfers / Packages stay separate).
+- Supplier adapters isolated behind typed service layers.
+- Schema: `database-ngk.sql` + `database-ngk-patch.sql` only (see `database-standards.mdc`).
+- RBAC permission checkboxes with every CMS/TMS feature.
+- Email templates with every outbound email feature (`EMAIL_TEMPLATE_CATALOG` + `sendEmail`).
+
+## Email Template Architecture (CMS SMTP)
+
+1. Choose `EmailCategory` (`src/types/smtp.ts`).
+2. Add catalog definition (`src/types/email-templates.ts`).
+3. Send via `sendEmail({ category, templateKey, to, variables })` only.
+4. Prefer seeding `cms_email_templates` in both schema files.
+5. On removal: drop catalog entry, call sites, and SQL rows.
+
 ## Media Storage Architecture (Cloudflare R2)
 
-Use Cloudflare R2 as the **only** object storage for public website and CMS-managed media.
-Do not store public website or CMS media in the Next.js application repository, local filesystem, or Supabase Storage.
-Use R2 for:
--Website branding: logos, icons, favicons, marks, banners and brand assets (`branding/` keys; CMS Branding + Media Gallery).
--Tours: cover images, galleries and destination-specific images.
--Hotels: property images, room images and galleries.
--Transfers: vehicle images and service-related media.
--Packages: package cover images and galleries.
--Destinations: destination banners, images and related media.
--Other future travel categories and CMS-managed media.
-There is no Supabase Storage bucket for branding or public CMS media. Sensitive customer documents (passports/IDs, confidential uploads), when implemented, must use a separate approved **private** storage provider — never place them in publicly accessible R2 buckets.
+R2 is the **only** public/CMS object store. No Supabase Storage for branding or public CMS media. Private passports/IDs need a separate approved private provider (planned).
 
-### R2 Folder Structure & Naming Convention
+### Key conventions
+- Canonical DB field = object key; public URL via `src/lib/media/media-url.ts`.
+- Hierarchical keys under `branding/` and `cms/{tours|hotels|transfers|packages|destinations}/...`.
+- Destination folders required where applicable; stable slugs/ids, descriptive filenames (`cover.webp`, etc.).
+- Presigned uploads after permission checks; magic-byte MIME validation; size limits.
+- DB metadata drives galleries/order; never treat bucket listing as the catalogue.
+- Aggregate media stats in Postgres; do not load all assets into Node for counts.
 
--Maintain a consistent hierarchical object-key structure. Use lowercase folder names and kebab-case slugs.
--Organize files by media type, category, destination and content item.
--Use the following structure:
+## Shared vs category-specific logic
 
-branding/
-  logos/
-  icons/
-  banners/
-  fonts/
+- **Shared**: auth, DB access, payments (future), logging, cart/checkout chrome, media/email infra.
+- **Category-specific**: pricing, availability, occupancy, passenger, and booking rules per vertical.
 
-cms/
-  tours/
-    <destination-slug>/
-      <tour-slug>/
-        cover.webp
-        gallery/
-        thumbnails/
+## Next.js App Router
 
-  hotels/
-    <destination-slug>/
-      <hotel-slug>/
-        cover.webp
-        rooms/
-        gallery/
+- Await `params` / `searchParams` Promises; use Suspense per Cache Components guidance.
+- Path helpers in `src/lib/<category>/paths.ts`; hotels base `/NGK-hotels`.
+- `loading.tsx` / `not-found.tsx` for dynamic detail segments.
+- `export const instant = false` on interactive booking/invoice layouts.
 
-  transfers/
-    <destination-slug>/
-      <transfer-slug>/
-        vehicle.webp
-        gallery/
+## Server vs Client Components
 
-  packages/
-    <destination-slug>/
-      <package-slug>/
-        cover.webp
-        gallery/
+- Default Server Components; `"use client"` only for interactive islands.
+- Gate `localStorage` with `useIsClient()`.
 
-  destinations/
-    <destination-slug>/
-      hero.webp
-      gallery/
+## Component & CSS organization
 
-  categories/
-  pages/
-  banners/
+- UI primitives: `src/components/ui/`
+- Layout chrome: `src/components/layout/`
+- CMS: `src/components/cms/`
+- Funnels: `src/components/{tours,hotels,transfers,packages,cart,checkout,home}/`
+- CSS two-tier: `src/styles/ARCHITECTURE.md` — `common/` / `categories/` / `pages/`
+- Shared funnel classes: `.hub-page`, `.search-page`, `.detail-page`, `.price-card`, `.booking-page`, `.invoice-page`
 
--Destination folders are required where applicable. For example, tours in UAE and Egypt must have separate destination folders.
--Use stable database identifiers or permanent slugs for content ownership. Do not use editable display names as folder identifiers.
--Use descriptive filenames such as cover.webp, hero.webp, vehicle.webp, or gallery-01.webp; avoid generic names such as image1.jpg, final2.jpg or random filenames.
--Keep related images inside their respective content folders.
--Do not mix media belonging to different services or destinations.
--Do not create unnecessary nested folders or duplicate the same asset across multiple locations without a valid reason.
+## Internationalization (requirements — largely planned)
 
-### Media Management & Database Integration
+- Default language: **English** unless configuration says otherwise.
+- UI/content must be translation-ready (no architecture that hard-blocks localization).
+- Arabic RTL compatibility required (fonts already include IBM Plex Sans Arabic).
+- Prefer logical CSS (`margin-inline`, `inset-inline`, `text-align: start/end`).
+- Locale-aware date/number/currency formatting when i18n lands.
+- Preserve selected language across navigation and checkout.
+- **Status**: full message catalogs / locale routing are **not** implemented yet — treat as mandatory design constraint, not shipped feature.
 
--R2 object keys are the canonical references for stored media. Store the bucket/object key in the database rather than hardcoding full public URLs throughout the application.
--Generate public media URLs through one centralized media URL utility using the configured R2 custom domain.
--Keep R2 bucket names, account configuration, public domains and upload configuration centralized.
--Media records should support content association, media type, destination, sort order, alt text, file metadata and primary/cover image designation where appropriate.
--Use database records to manage galleries and image ordering instead of relying on folder listing order.
--Support replacing, reordering, deleting and reassigning media through CMS workflows.
--When a content item is deleted, handle its associated R2 media through an explicit cleanup process; do not delete files merely because a database operation failed.
--Never assume that an object key is a permanent public URL. Allow the configured media domain to change without rewriting all database records.
+## Multi-currency (requirements — partially UI-only today)
 
-### Media Delivery & Performance
+- ISO 4217 codes; centralized formatting (do not scatter symbols in components).
+- Separate **inventory**, **display**, and **payment** currencies conceptually.
+- Centralized exchange-rate mechanism when conversion is built; never treat display FX as settlement price.
+- Preserve historical booking price + currency on records/invoices.
+- **Status**: header currency switcher exists; authoritative FX/payment currency pipeline is **planned**.
 
--Use a dedicated Cloudflare R2 custom domain for public media delivery.
--Use optimized WebP or AVIF images where supported, while retaining original uploads when required.
--Generate appropriately sized image variants for thumbnails, cards, galleries and hero sections.
--Use next/image with accurate sizes attributes and configure the approved R2 media domain in Next.js image settings.
--Avoid loading full-resolution gallery images for thumbnails or small cards.
--Apply appropriate caching headers for public media.
--Do not expose R2 account credentials, access keys or secret tokens in client-side code.
--Do not use R2 bucket listing as the application's media catalogue; use database records and CMS-managed media metadata.
-------------------------
+## Scalable multi-category funnel
 
-## Shared vs. Category-Specific Business Logic
+1. Hub → 2. Search → 3. Detail → 4. Booking/Checkout/Invoice  
+Apply to Tours, Hotels (`NGK-hotels`), Transfers, Packages, and future Stays/Cars, reusing shared cart/checkout/CSS.
 
-- **Shared infrastructure**: Authentication, database access, API utilities, payments, logging, and common commerce/checkout infrastructure.
-- **Category-specific business logic**: Keep Tours, Hotels (`NGK-hotels`), Transfers, Packages, and future categories separate. Do not force their pricing, availability, occupancy, passenger, or booking rules into a single generic implementation.
+## Protected folders
 
-## Next.js App Router Conventions
+- Do not modify or delete `refrence-template/` (CMS/UI reference only).
 
-- Consult the installed Next.js documentation in `node_modules/next/dist/docs/` before writing framework-specific code.
-- Keep `src/app/` route files focused on route-level CSS imports, metadata (`metadata` / `generateMetadata`), rendering/caching directives, and wiring data into components.
-- Treat `params` and `searchParams` as `Promise<...>` and `await` them in async Server Components. Place `<Suspense fallback={<...Skeleton />}>` boundaries according to Next.js 16 rendering and Cache Components requirements.
-- Use `generateStaticParams` when appropriate for the data source and rendering strategy (e.g., static mock or cacheable catalogs), not as a mandatory requirement for every dynamic detail route.
-- Provide `loading.tsx` (using `src/components/ui/PageSkeletons.tsx`) and `not-found.tsx` for dynamic detail segments.
-- Preserve `export const instant = false;` on layouts wrapping interactive booking/invoice context providers.
-- Use `next/link`, `next/image`, and `src/lib/<category>/paths.ts` helpers for internal category URLs.
+## Unresolved / needs approval before coding
 
-## Server vs. Client Components
-
-- Default to **Server Components** for layouts, pages, static sections, and detail shells.
-- Add `"use client"` only at interactive boundaries (search/filter controllers, booking forms, sidebars, carousels, date pickers, modals, cart/booking providers).
-- Never read `window.localStorage` during SSR or initial render; gate client-only storage reads with `useIsClient()` (`src/lib/use-is-client.ts`).
-
-## Component Organization & Reusability (DRY)
-
-- **Shared UI primitives (`src/components/ui/`)**: Domain-agnostic controls (`MaterialIcon`, `Modal`, `DatePicker`, `DateRangePicker`, `CountryCodeSelect`, `NationalitySelect`, `Skeleton`, `PageSkeletons`).
-- **Global chrome (`src/components/layout/`)**: `SiteShell`, `SiteHeader`, `SiteFooter`, `FindBookingModal`.
-- **Cross-category commerce (`src/components/cart/`, `src/components/checkout/`)**: Unified cart, travellers, payment, and unified invoice views.
-- **Home (`src/components/home/`)**: Hero, home search panels (`home/search/`), and featured home sections.
-- **Category components (`src/components/<category>/`)**: Domain-specific search clients, filters, result cards, detail content, booking sidebars/forms/summaries, and invoice views.
-- Reuse existing shared components (`ProductDetailPageShell`, `TourMasonryGallery`, `BookingHoldTimer`, `PageSkeletons`) instead of duplicating implementations. Extract shared components only when two or more categories genuinely share the same behavior.
-
-## CSS Architecture (Shared vs. Category-Specific)
-
-CSS Architecture (Shared vs. Category-Specific)
-Follow the two-tier structure defined in src/styles/ARCHITECTURE.md:
-src/styles/common/ — Design tokens (tokens/variables.css), typography, layout chrome, UI primitives, and generic funnel stylesheets (category-hub.css, category-search.css, funnel-filters.css, masonry-gallery.css, category-detail.css, price-card.css, booking-summary.css, booking.css, invoice.css).
-src/styles/categories/<category>/ — Only genuine visual differences unique to that category.
-src/styles/pages/ — Page-specific CSS (home/, cart/).
-Keep src/app/globals.css minimal; import funnel-stage and category CSS per route in page.tsx or layout.tsx.
-New categories must inherit shared funnel styling via generic classes (.hub-page, .search-page, .detail-page, .price-card, .booking-page, .invoice-page).
-
-###Internationalization (Multi-Language / i18n)
-The website must support multiple languages. Do not assume English is the only language.
-Use a centralized internationalization architecture rather than hardcoding text in components.
-All user-facing text, navigation labels, buttons, form labels, validation messages, booking statuses, notifications and error messages must be translation-ready.
-Avoid hardcoded language-specific strings in shared components, category pages and booking flows.
-Support locale-aware routing and language switching consistently across the website.
-Support both LTR and RTL layouts. Arabic must render correctly, including text alignment, navigation, forms, icons and layout direction.
-Use logical CSS properties (margin-inline, padding-inline, inset-inline, text-align: start/end) instead of unnecessary physical-direction properties (left, right) wherever possible.
-Use locale-aware date, time and number formatting.
-Preserve the selected language when navigating between pages and through the booking and checkout processes.
-Do not duplicate page components or stylesheets for individual languages unless a genuine layout difference requires it.
-
-###Multi-Currency Support
-The website must support multiple currencies. Never assume AED is the only currency.
-Keep currency configuration and formatting centralized.
-Do not hardcode currency symbols, currency codes, decimal precision or currency formatting inside reusable components.
-Use ISO 4217 currency codes (e.g. AED, USD, EUR, GBP, SAR).
-All displayed prices must use centralized currency-aware formatting.
-Support currency selection and preserve the selected currency throughout navigation, search results, tour details, cart, checkout and booking summaries.
-Clearly distinguish between the base/inventory currency, converted display currency and actual booking/payment currency.
-Currency conversion must use a centralized exchange-rate mechanism. Do not perform independent or inconsistent conversions inside individual components.
-Use appropriate decimal precision and locale-aware formatting for each currency.
-Do not treat a converted display price as the actual supplier or transaction price.
-Preserve the original pricing and currency information for booking records, invoices and financial reporting.
-Ensure price cards, booking summaries, cart totals and invoices all use consistent currency-formatting rules.
-
-###General Architectural Rules
-Shared components and generic funnel styles must work across all supported categories, languages and currencies.
-Avoid category-, language- or currency-specific assumptions in reusable components.
-Keep business logic, internationalization, currency conversion and presentation concerns separated.
-Any new feature or component must respect the existing CSS architecture and the multi-language/multi-currency requirements.
-Before introducing architectural changes, inspect the existing project structure and reuse established patterns rather than creating duplicate implementations.
-
-## Folder & Naming Conventions
-
-- **Domain layers**: Keep clean separation across `src/types/<domain>.ts`, `src/data/mock/<domain>/`, `src/lib/<domain>/` (pure logic: `paths.ts`, `pricing.ts`, `catalog-query.ts`, `search-url.ts`, `booking-store.tsx`), `src/services/<domain>/` (`catalog.ts`, `booking.ts`, `storage.ts`, `index.ts`), and `src/components/<domain>/`.
-- **Naming**:
-  - React components: `PascalCase.tsx`; interactive route shells: `*Client.tsx`.
-  - Utilities, services, types, and CSS files: `kebab-case` (or `camelCase` matching existing `src/data/mock/featured*.ts`).
-  - Route segments: follow existing App Router paths (`/tours`, `/packages`, `/NGK-hotels`, `/transfers`, `/cart`, `/checkout/*`, `/invoice/*`).
-
-## Scalable Multi-Category Pattern
-
-Apply a consistent 4-stage funnel across **Tours, Hotels (`NGK-hotels`), Transfers, Packages**, and future funnels such as **Stays** and **Cars**:
-
-1. **Hub** (`/<category>/page.tsx`) — Hero search form + popular carousel.
-2. **Search** (`/<category>/search/page.tsx`) — URL-driven search params + filter sidebar + result cards.
-3. **Detail** (`/<category>/[slug]/page.tsx`) — Breadcrumb + gallery + content + booking/add-to-cart sidebar (`notFound()`, plus `generateStaticParams` when appropriate for the data source).
-4. **Booking / Checkout & Invoice** — Integrate with unified `/cart` -> `/checkout/travellers` -> `/checkout/payment` -> `/invoice/[code]` (and per-category `/<category>/booking/[sessionId]` + `/invoice/<category>/[code]` where required).
-
-When adding Stays, Cars, or another travel vertical:
-- Mirror the existing domain slice (`types/`, `data/mock/`, `lib/`, `services/`, `components/`, `app/`).
-- Reuse `src/styles/common/*`, `src/components/ui/*`, `CartProvider`, and `src/services/cart/*` rather than duplicating cart, checkout, gallery, or filter infrastructure.
+- Payment gateway vendor and webhook model.
+- Private document storage provider.
+- Full i18n library/routing approach.
+- Zod adoption (validation helpers exist today without Zod).
+- Partner external API surface and auth (JWT JWKS planned).

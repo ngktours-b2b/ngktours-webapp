@@ -9,7 +9,18 @@ export const metadata: Metadata = {
   title: "User Management",
 };
 
-export default async function CmsUsersManagementPage() {
+type UsersPageProps = {
+  searchParams: Promise<{
+    portal?: string;
+    tmsSub?: string;
+    status?: string;
+    q?: string;
+    page?: string;
+    pageSize?: string;
+  }>;
+};
+
+export default async function CmsUsersManagementPage({ searchParams }: UsersPageProps) {
   const staff = await getCachedVerifiedCmsContext();
 
   if (!staff) {
@@ -28,19 +39,33 @@ export default async function CmsUsersManagementPage() {
     redirect("/cmsadmin/dashboard");
   }
 
+  const params = await searchParams;
   const supabase = await getCachedSupabaseServerClient();
-  const { users, cmsRoles, tmsRoles, migrationPending } = await loadUsersDirectory(supabase);
+  const directory = await loadUsersDirectory(supabase, {
+    portal: params.portal,
+    tmsSub: params.tmsSub,
+    status: params.status,
+    q: params.q,
+    page: params.page,
+    pageSize: params.pageSize,
+  });
 
   return (
     <UsersManagementClient
-      users={users}
-      cmsRoles={cmsRoles}
-      tmsRoles={tmsRoles}
+      users={directory.users}
+      cmsRoles={directory.cmsRoles}
+      tmsRoles={directory.tmsRoles}
+      summary={directory.summary}
+      total={directory.total}
+      page={directory.page}
+      pageSize={directory.pageSize}
+      totalPages={directory.totalPages}
+      filters={directory.filters}
       canManage={canManage}
       canDelete={canDelete}
       currentUserId={staff.userId}
       isSuperAdmin={isSuperAdmin}
-      migrationPending={migrationPending}
+      migrationPending={directory.migrationPending}
     />
   );
 }
