@@ -64,6 +64,7 @@ export function StorefrontLoginForm({
   );
   const [showPassword, setShowPassword] = useState(false);
   const [otpValue, setOtpValue] = useState("");
+  const [appliedSetupCode, setAppliedSetupCode] = useState<string | null>(null);
   const [isNavigating, startNavigate] = useTransition();
   const [isAutoSubmitting, startAutoSubmit] = useTransition();
   const autoSubmittedFor = useRef<string | null>(null);
@@ -78,11 +79,11 @@ export function StorefrontLoginForm({
     onStepChange?.(step);
   }, [step, onStepChange]);
 
-  useEffect(() => {
-    if (setupCode && otpValue.length === 0) {
-      setOtpValue(setupCode);
-    }
-  }, [setupCode, otpValue.length]);
+  // Seed OTP boxes from the local setup reveal code without an effect.
+  if (setupCode && setupCode !== appliedSetupCode && otpValue.length === 0) {
+    setAppliedSetupCode(setupCode);
+    setOtpValue(setupCode);
+  }
 
   const submitOtp = useCallback(
     (code: string) => {

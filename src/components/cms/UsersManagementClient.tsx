@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import {
   createPortalUserAction,
+  deletePortalUserAction,
   updatePortalUserAction,
   type UserMutationState,
 } from "@/app/cmsadmin/dashboard/users/actions";
@@ -15,6 +16,8 @@ type UsersManagementClientProps = {
   cmsRoles: ManagedRole[];
   tmsRoles: ManagedRole[];
   canManage: boolean;
+  canDelete: boolean;
+  currentUserId: string;
   isSuperAdmin: boolean;
   migrationPending: boolean;
 };
@@ -56,6 +59,8 @@ export function UsersManagementClient({
   cmsRoles,
   tmsRoles,
   canManage,
+  canDelete,
+  currentUserId,
   isSuperAdmin,
   migrationPending,
 }: UsersManagementClientProps) {
@@ -67,6 +72,7 @@ export function UsersManagementClient({
   const [createOpen, setCreateOpen] = useState(false);
   const [createGroup, setCreateGroup] = useState<CreateUserGroup>("cms_staff");
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
+  const [deletingUser, setDeletingUser] = useState<ManagedUser | null>(null);
 
   const [createState, createAction, isCreating] = useActionState(
     createPortalUserAction,
@@ -76,6 +82,12 @@ export function UsersManagementClient({
     updatePortalUserAction,
     INITIAL_MUTATION_STATE,
   );
+  const [deleteState, deleteAction, isDeleting] = useActionState(
+    deletePortalUserAction,
+    INITIAL_MUTATION_STATE,
+  );
+
+  const showActions = canManage || canDelete;
 
   const cmsUsers = useMemo(() => users.filter(isCmsUser), [users]);
   const tmsUsers = useMemo(() => users.filter(isTmsUser), [users]);
@@ -313,13 +325,13 @@ export function UsersManagementClient({
                 <th className="px-5 py-3.5">Type</th>
                 <th className="px-5 py-3.5">Assigned Roles</th>
                 <th className="px-5 py-3.5">Status</th>
-                {canManage ? <th className="px-5 py-3.5 text-right">Actions</th> : null}
+                {showActions ? <th className="px-5 py-3.5 text-right">Actions</th> : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 5 : 4} className="px-5 py-12 text-center text-slate-500">
+                  <td colSpan={showActions ? 5 : 4} className="px-5 py-12 text-center text-slate-500">
                     No {activeTab.toUpperCase()} users match your current filter.
                   </td>
                 </tr>
@@ -381,16 +393,30 @@ export function UsersManagementClient({
                         {user.status}
                       </span>
                     </td>
-                    {canManage ? (
+                    {showActions ? (
                       <td className="px-5 py-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setEditingUser(user)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
-                        >
-                          <MaterialIcon name="edit" className="text-[15px]" />
-                          <span>Manage</span>
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          {canManage ? (
+                            <button
+                              type="button"
+                              onClick={() => setEditingUser(user)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                            >
+                              <MaterialIcon name="edit" className="text-[15px]" />
+                              <span>Manage</span>
+                            </button>
+                          ) : null}
+                          {canDelete && user.id !== currentUserId ? (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingUser(user)}
+                              aria-label={`Permanently delete ${user.fullName || user.email}`}
+                              className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-white p-1.5 text-red-600 transition hover:bg-red-50"
+                            >
+                              <MaterialIcon name="delete" className="text-[18px]" />
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                     ) : null}
                   </tr>
@@ -736,6 +762,110 @@ export function UsersManagementClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Permanent Delete Modal */}
+      {deletingUser ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-user-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 id="delete-user-title" className="text-lg font-bold text-slate-900">
+                  Permanently delete user
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  This removes the Auth account and profile. Soft-delete is not implemented yet.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingUser(null)}
+                aria-label="Close delete dialog"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <MaterialIcon name="close" className="text-[20px]" />
+              </button>
+            </div>
+
+            {deleteState.ok && deleteState.message ? (
+              <div className="mt-4 space-y-4">
+                <div
+                  role="status"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-700"
+                >
+                  {deleteState.message}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingUser(null)}
+                    className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form action={deleteAction} className="mt-4 space-y-4">
+                <input type="hidden" name="userId" value={deletingUser.id} />
+                {deleteState.error ? (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+                  >
+                    {deleteState.error}
+                  </div>
+                ) : null}
+                <div className="rounded-xl border border-red-100 bg-red-50/70 px-3.5 py-3 text-xs text-red-800">
+                  <p className="font-semibold">
+                    {deletingUser.fullName || "Unnamed User"} · {deletingUser.email}
+                  </p>
+                  <p className="mt-1">
+                    Type the email address below to confirm permanent deletion.
+                  </p>
+                </div>
+                <div>
+                  <label
+                    htmlFor="confirm-delete-email"
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Confirm email *
+                  </label>
+                  <input
+                    id="confirm-delete-email"
+                    name="confirmEmail"
+                    type="email"
+                    required
+                    autoComplete="off"
+                    placeholder={deletingUser.email}
+                    className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-red-600 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingUser(null)}
+                    className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isDeleting}
+                    className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {isDeleting ? "Deleting..." : "Delete permanently"}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       ) : null}

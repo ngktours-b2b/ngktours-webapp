@@ -33,7 +33,7 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   logoMarkSize: "sm",
   logoMarkFreeHeightPx: null,
   faviconPath: BRAND_MARK,
-  supportEmail: "email@agency.com",
+  supportEmail: "info@ngktours.com",
   supportPhone: "+123456789",
   supportAddress: "71 St, Suite 900 San Francisco, United States",
   socialFacebookUrl: "",

@@ -60,6 +60,32 @@ export function parseFullName(raw: FormDataEntryValue | null): ValidationResult<
   return { ok: true, data: fullName };
 }
 
+export function parseCompanyName(raw: FormDataEntryValue | null): ValidationResult<string> {
+  const companyName = typeof raw === "string" ? raw.trim() : "";
+  if (companyName.length < 2 || companyName.length > 160) {
+    return { ok: false, error: "Company name must be between 2 and 160 characters." };
+  }
+  return { ok: true, data: companyName };
+}
+
+export function parsePhoneCountryCode(
+  raw: FormDataEntryValue | null,
+): ValidationResult<string> {
+  const code = typeof raw === "string" ? raw.trim() : "";
+  if (!/^\+\d{1,4}$/.test(code)) {
+    return { ok: false, error: "Select a valid country calling code." };
+  }
+  return { ok: true, data: code };
+}
+
+export function parsePhoneNumber(raw: FormDataEntryValue | null): ValidationResult<string> {
+  const digits = typeof raw === "string" ? raw.replace(/\D/g, "") : "";
+  if (digits.length < 5 || digits.length > 15) {
+    return { ok: false, error: "Enter a valid contact number (5–15 digits)." };
+  }
+  return { ok: true, data: digits };
+}
+
 export function parseUuid(
   raw: FormDataEntryValue | null,
   label = "Identifier",
@@ -262,6 +288,9 @@ export function mapSafeAdminError(error: SupabaseLikeError, fallback: string): s
   if (code === "P0001") {
     if (message.includes("last active super admin")) {
       return "Cannot complete this change because at least one active Super Admin must remain.";
+    }
+    if (message.includes("cannot delete your own account")) {
+      return "You cannot delete your own account.";
     }
     if (message.includes("core governance permissions")) {
       return "Core governance permissions cannot be removed from the Super Admin role.";

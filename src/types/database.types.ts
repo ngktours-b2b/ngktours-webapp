@@ -537,6 +537,7 @@ export type Database = {
         Row: {
           account_type: "staff" | "agent" | "customer";
           avatar_url: string | null;
+          company_name: string;
           created_at: string;
           email: string;
           full_name: string;
@@ -544,12 +545,15 @@ export type Database = {
           last_login_at: string | null;
           mfa_bypass: boolean;
           mfa_enabled: boolean;
+          phone_country_code: string;
+          phone_number: string;
           status: "invited" | "active" | "suspended" | "deactivated";
           updated_at: string;
         };
         Insert: {
           account_type?: "staff" | "agent" | "customer";
           avatar_url?: string | null;
+          company_name?: string;
           created_at?: string;
           email: string;
           full_name?: string;
@@ -557,12 +561,15 @@ export type Database = {
           last_login_at?: string | null;
           mfa_bypass?: boolean;
           mfa_enabled?: boolean;
+          phone_country_code?: string;
+          phone_number?: string;
           status?: "invited" | "active" | "suspended" | "deactivated";
           updated_at?: string;
         };
         Update: {
           account_type?: "staff" | "agent" | "customer";
           avatar_url?: string | null;
+          company_name?: string;
           created_at?: string;
           email?: string;
           full_name?: string;
@@ -570,6 +577,8 @@ export type Database = {
           last_login_at?: string | null;
           mfa_bypass?: boolean;
           mfa_enabled?: boolean;
+          phone_country_code?: string;
+          phone_number?: string;
           status?: "invited" | "active" | "suspended" | "deactivated";
           updated_at?: string;
         };
@@ -834,6 +843,12 @@ export type Database = {
         };
         Returns: undefined;
       };
+      admin_delete_portal_user: {
+        Args: {
+          p_user_id: string;
+        };
+        Returns: Json;
+      };
       admin_provision_portal_user: {
         Args: {
           p_account_type: string;
@@ -928,7 +943,10 @@ export type Database = {
       };
       self_register_b2b_agent: {
         Args: {
+          p_company_name: string;
           p_full_name: string;
+          p_phone_country_code: string;
+          p_phone_number: string;
           p_user_id: string;
         };
         Returns: Json;

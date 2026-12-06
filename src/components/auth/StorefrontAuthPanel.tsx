@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { clearStorefrontHalfSessionAction } from "@/app/(public)/login/actions";
+import {
+  clearStorefrontHalfSessionAction,
+  clearStorefrontRegisterChallengeAction,
+} from "@/app/(public)/login/actions";
 import { StorefrontLoginForm } from "@/components/auth/StorefrontLoginForm";
 import { StorefrontRegisterForm } from "@/components/auth/StorefrontRegisterForm";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
@@ -23,22 +26,38 @@ export function StorefrontAuthPanel({
   const router = useRouter();
   const [tab, setTab] = useState<AuthTab>("login");
   const [loginStep, setLoginStep] = useState<"password" | "otp">("password");
+  const [registerStep, setRegisterStep] = useState<"form" | "otp" | "done">("form");
   const [loginFormKey, setLoginFormKey] = useState(0);
+  const [registerFormKey, setRegisterFormKey] = useState(0);
   const [isClosing, startClose] = useTransition();
 
   const onLoginStepChange = useCallback((step: "password" | "otp") => {
     setLoginStep(step);
   }, []);
 
+  const onRegisterStepChange = useCallback((step: "form" | "otp" | "done") => {
+    setRegisterStep(step);
+  }, []);
+
   const resetToPasswordLogin = useCallback(() => {
     setLoginStep("password");
+    setRegisterStep("form");
     setTab("login");
     setLoginFormKey((key) => key + 1);
+    setRegisterFormKey((key) => key + 1);
+  }, []);
+
+  const resetRegisterForm = useCallback(() => {
+    setRegisterStep("form");
+    setRegisterFormKey((key) => key + 1);
   }, []);
 
   const handleCancel = useCallback(() => {
     startClose(() => {
-      void clearStorefrontHalfSessionAction().then(() => {
+      void Promise.all([
+        clearStorefrontHalfSessionAction(),
+        clearStorefrontRegisterChallengeAction(),
+      ]).then(() => {
         resetToPasswordLogin();
         if (onCancel) {
           onCancel();
@@ -53,6 +72,7 @@ export function StorefrontAuthPanel({
   useEffect(() => {
     const startFresh = () => {
       void clearStorefrontHalfSessionAction();
+      void clearStorefrontRegisterChallengeAction();
       resetToPasswordLogin();
     };
 
@@ -65,7 +85,10 @@ export function StorefrontAuthPanel({
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [resetToPasswordLogin]);
 
-  const showTabs = loginStep === "password";
+  const showTabs = loginStep === "password" && registerStep === "form";
+  const showRegister =
+    (tab === "register" || registerStep === "otp" || registerStep === "done") &&
+    loginStep !== "otp";
 
   return (
     <div className="auth-form-shell">
@@ -121,20 +144,24 @@ export function StorefrontAuthPanel({
 
         <div
           role="tabpanel"
-          id={tab === "login" || loginStep === "otp" ? "auth-panel-login" : "auth-panel-register"}
-          aria-labelledby={
-            tab === "login" || loginStep === "otp" ? "auth-tab-login" : "auth-tab-register"
-          }
+          id={showRegister ? "auth-panel-register" : "auth-panel-login"}
+          aria-labelledby={showRegister ? "auth-tab-register" : "auth-tab-login"}
         >
-          {tab === "login" || loginStep === "otp" ? (
+          {showRegister ? (
+            <StorefrontRegisterForm
+              key={registerFormKey}
+              returnTo={returnTo}
+              onStepChange={onRegisterStepChange}
+              onResetToForm={resetRegisterForm}
+              onGoToSignIn={resetToPasswordLogin}
+            />
+          ) : (
             <StorefrontLoginForm
               key={loginFormKey}
               returnTo={returnTo}
               onStepChange={onLoginStepChange}
               onResetToPassword={resetToPasswordLogin}
             />
-          ) : (
-            <StorefrontRegisterForm returnTo={returnTo} />
           )}
         </div>
       </div>

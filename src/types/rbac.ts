@@ -24,6 +24,7 @@ export const PERMISSION_CODES = [
   "dashboard.view",
   "users.read",
   "users.manage",
+  "users.delete",
   "roles.read",
   "roles.manage",
   "audit.read",

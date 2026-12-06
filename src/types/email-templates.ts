@@ -125,6 +125,146 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       "Hi {{guest_name}},\n\nReset your password: {{reset_url}}\nThis link expires in {{expires_minutes}} minutes.",
   },
   {
+    category: "otp_security",
+    templateKey: "b2b_agent_registration_otp",
+    name: "B2B Agent — Registration OTP",
+    description: "Email OTP sent during storefront B2B agent registration.",
+    variables: [
+      { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
+      { key: "otp_code", label: "OTP code", sample: "482193" },
+      { key: "expires_minutes", label: "Expiry minutes", sample: "10" },
+    ],
+    defaultSubject: "Your NGK Tours B2B registration code",
+    defaultHtml: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your NGK Tours B2B registration code</title>
+</head>
+<body style="margin:0;padding:0;background:#ffffff;">
+  <div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1f1f1f;max-width:560px;padding:24px;">
+    <p style="margin:0 0 16px;">Hi {{agent_name}},</p>
+    <p style="margin:0 0 8px;">Your NGK Tours B2B registration code is:</p>
+    <p style="margin:12px 0 20px;font-size:28px;font-weight:700;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">{{otp_code}}</p>
+    <p style="margin:0;color:#4b5563;font-size:14px;">This code expires in {{expires_minutes}} minutes and can be used once. If you did not request it, you can safely ignore this email.</p>
+  </div>
+</body>
+</html>`,
+    defaultText:
+      "Hi {{agent_name}},\n\nYour NGK Tours B2B registration code is:\n\n{{otp_code}}\n\nThis code expires in {{expires_minutes}} minutes and can be used once.\n",
+  },
+  {
+    category: "otp_security",
+    templateKey: "b2b_agent_registration_received",
+    name: "B2B Agent — Registration Received",
+    description: "Confirmation to the agent after OTP verification; pending admin review.",
+    variables: [
+      { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
+      { key: "company_name", label: "Company name", sample: "Desert Trails LLC" },
+      { key: "support_email", label: "Support email", sample: "info@ngktours.com" },
+    ],
+    defaultSubject: "NGK Tours received your B2B agent registration",
+    defaultHtml: wrapEmailHtml(
+      "Registration received",
+      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Thanks for registering <strong>{{company_name}}</strong> as a B2B agent with NGK Tours. Your email is verified and your application is now waiting for NGK admin review.</p>
+       <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">We will email you when your account is approved. Questions? Contact {{support_email}}.</p>`,
+    ),
+    defaultText:
+      "Hi {{agent_name}},\n\nThanks for registering {{company_name}}. Your email is verified and your application is waiting for NGK admin review.\nSupport: {{support_email}}",
+  },
+  {
+    category: "otp_security",
+    templateKey: "b2b_agent_approved",
+    name: "B2B Agent — Account Approved",
+    description: "Sent to the agent when an admin activates their B2B account.",
+    variables: [
+      { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
+      { key: "agent_email", label: "Agent email", sample: "sara@agency.example" },
+      { key: "login_url", label: "Login URL", sample: "https://ngktours.com/login" },
+      { key: "approver_name", label: "Approver name", sample: "NGK Admin" },
+      { key: "support_email", label: "Support email", sample: "info@ngktours.com" },
+    ],
+    defaultSubject: "Your NGK Tours B2B agent account is approved",
+    defaultHtml: wrapEmailHtml(
+      "Account approved",
+      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Good news — your B2B agent account (<strong>{{agent_email}}</strong>) has been approved by {{approver_name}}. You can now sign in to the agent portal.</p>
+       <p style="margin:0 0 16px;"><a href="{{login_url}}" style="display:inline-block;background:#0b3a6e;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;">Sign in</a></p>
+       <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">Need help? Contact {{support_email}}.</p>`,
+    ),
+    defaultText:
+      "Hi {{agent_name}},\n\nYour B2B agent account ({{agent_email}}) has been approved by {{approver_name}}.\nSign in: {{login_url}}\nSupport: {{support_email}}",
+  },
+  {
+    category: "otp_security",
+    templateKey: "b2b_agent_rejected",
+    name: "B2B Agent — Access Declined / Suspended",
+    description: "Sent to the agent when access is suspended or deactivated.",
+    variables: [
+      { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
+      { key: "agent_email", label: "Agent email", sample: "sara@agency.example" },
+      { key: "status_label", label: "Status label", sample: "suspended" },
+      { key: "support_email", label: "Support email", sample: "info@ngktours.com" },
+    ],
+    defaultSubject: "Update on your NGK Tours B2B agent account",
+    defaultHtml: wrapEmailHtml(
+      "Account status update",
+      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Your B2B agent account (<strong>{{agent_email}}</strong>) is now <strong>{{status_label}}</strong> and cannot sign in.</p>
+       <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">If you believe this is a mistake, contact {{support_email}}.</p>`,
+    ),
+    defaultText:
+      "Hi {{agent_name}},\n\nYour B2B agent account ({{agent_email}}) is now {{status_label}} and cannot sign in.\nContact: {{support_email}}",
+  },
+  {
+    category: "internal_ops",
+    templateKey: "b2b_agent_registration_alert",
+    name: "B2B Agent — New Registration Alert",
+    description: "Internal alert to NGK admin when a B2B agent self-registers.",
+    variables: [
+      { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
+      { key: "agent_email", label: "Agent email", sample: "sara@agency.example" },
+      { key: "company_name", label: "Company name", sample: "Desert Trails LLC" },
+      { key: "phone_display", label: "Phone", sample: "+971 501234567" },
+      { key: "registered_at", label: "Registered at", sample: "6 Apr 2026, 15:30 GST" },
+      { key: "users_url", label: "CMS users URL", sample: "https://ngktours.com/cmsadmin/dashboard/users" },
+    ],
+    defaultSubject: "[Ops] New B2B agent registration · {{agent_email}}",
+    defaultHtml: wrapEmailHtml(
+      "New B2B agent registration",
+      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">A new B2B agent has registered and is waiting for activation.</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.8;"><strong>Name:</strong> {{agent_name}}<br/><strong>Company:</strong> {{company_name}}<br/><strong>Email:</strong> {{agent_email}}<br/><strong>Phone:</strong> {{phone_display}}<br/><strong>Registered:</strong> {{registered_at}}<br/><strong>Status:</strong> invited (pending approval)</p>
+       <p style="margin:0;"><a href="{{users_url}}" style="display:inline-block;background:#0b3a6e;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;">Review in CMS Users</a></p>`,
+    ),
+    defaultText:
+      "New B2B agent registration\n\nName: {{agent_name}}\nCompany: {{company_name}}\nEmail: {{agent_email}}\nPhone: {{phone_display}}\nRegistered: {{registered_at}}\nStatus: invited\n\nReview: {{users_url}}",
+  },
+  {
+    category: "internal_ops",
+    templateKey: "b2b_agent_approved_admin",
+    name: "B2B Agent — Approval Confirmation (Admin)",
+    description: "Confirmation to NGK admin after activating a B2B agent.",
+    variables: [
+      { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
+      { key: "agent_email", label: "Agent email", sample: "sara@agency.example" },
+      { key: "approver_name", label: "Approver name", sample: "NGK Admin" },
+      { key: "approver_email", label: "Approver email", sample: "admin@ngktours.com" },
+      { key: "approved_at", label: "Approved at", sample: "6 Apr 2026, 16:05 GST" },
+      { key: "users_url", label: "CMS users URL", sample: "https://ngktours.com/cmsadmin/dashboard/users" },
+    ],
+    defaultSubject: "[Ops] B2B agent approved · {{agent_email}}",
+    defaultHtml: wrapEmailHtml(
+      "B2B agent approved",
+      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">The following B2B agent account is now active.</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.8;"><strong>Agent:</strong> {{agent_name}} ({{agent_email}})<br/><strong>Approved by:</strong> {{approver_name}} ({{approver_email}})<br/><strong>When:</strong> {{approved_at}}</p>
+       <p style="margin:0;"><a href="{{users_url}}" style="display:inline-block;background:#0b3a6e;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;">Open CMS Users</a></p>`,
+    ),
+    defaultText:
+      "B2B agent approved\n\nAgent: {{agent_name}} ({{agent_email}})\nApproved by: {{approver_name}} ({{approver_email}})\nWhen: {{approved_at}}\n\n{{users_url}}",
+  },
+  {
     category: "booking_payment",
     templateKey: "booking_confirmation",
     name: "Booking Confirmation",

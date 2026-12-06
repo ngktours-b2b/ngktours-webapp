@@ -11,7 +11,15 @@ import {
 import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
 import { resolveSafeReturnPath } from "@/lib/auth/safe-return-path";
 import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
-import { sendEmail } from "@/lib/email/send-email";
+import {
+  clearB2bRegistrationChallenge,
+  generateTemporaryAgentPassword,
+  readB2bRegistrationChallenge,
+  resendB2bRegistrationOtp,
+  startB2bRegistrationOtp,
+  verifyB2bRegistrationOtp,
+} from "@/lib/auth/b2b-registration-otp";
+import { sendB2bAgentRegistrationCompleteEmails } from "@/lib/email/b2b-agent-emails";
 import {
   authRateLimitMessage,
   enforceRateLimit,
@@ -20,9 +28,12 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   mapSafeAdminError,
+  parseCompanyName,
   parseEmail,
   parseFullName,
   parsePassword,
+  parsePhoneCountryCode,
+  parsePhoneNumber,
 } from "@/lib/validation/cms";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
 
@@ -37,6 +48,14 @@ export type StorefrontLoginActionState = {
 export type StorefrontRegisterActionState = {
   error: string | null;
   message: string | null;
+  step: "form" | "otp" | "done";
+  email: string | null;
+  fullName: string | null;
+  companyName: string | null;
+  phoneCountryCode: string | null;
+  phoneNumber: string | null;
+  setupRevealCode: string | null;
+  emailDelivered: boolean;
 };
 
 const GENERIC_LOGIN_ERROR =
@@ -145,6 +164,25 @@ export async function signInStorefrontAction(
   redirect(nextPath);
 }
 
+function registerFormState(
+  overrides: Partial<StorefrontRegisterActionState> = {},
+): StorefrontRegisterActionState {
+  return {
+    error: null,
+    message: null,
+    step: "form",
+    email: null,
+    fullName: null,
+    companyName: null,
+    phoneCountryCode: null,
+    phoneNumber: null,
+    setupRevealCode: null,
+    emailDelivered: true,
+    ...overrides,
+  };
+}
+
+/** Step 1: validate registration details and email an OTP. */
 export async function registerStorefrontAgentAction(
   _prevState: StorefrontRegisterActionState,
   formData: FormData,
@@ -156,102 +194,245 @@ export async function registerStorefrontAgentAction(
     windowMs: 60 * 60_000,
   });
   if (!rate.allowed) {
-    return { error: authRateLimitMessage(rate.retryAfterMs), message: null };
+    return registerFormState({ error: authRateLimitMessage(rate.retryAfterMs) });
   }
 
   const fullNameRes = parseFullName(formData.get("fullName"));
-  if (!fullNameRes.ok) return { error: fullNameRes.error, message: null };
+  if (!fullNameRes.ok) return registerFormState({ error: fullNameRes.error });
+
+  const companyRes = parseCompanyName(formData.get("companyName"));
+  if (!companyRes.ok) return registerFormState({ error: companyRes.error });
+
+  const phoneCodeRes = parsePhoneCountryCode(formData.get("phoneCountryCode"));
+  if (!phoneCodeRes.ok) return registerFormState({ error: phoneCodeRes.error });
+
+  const phoneRes = parsePhoneNumber(formData.get("phoneNumber"));
+  if (!phoneRes.ok) return registerFormState({ error: phoneRes.error });
 
   const emailRes = parseEmail(formData.get("email"));
-  if (!emailRes.ok) return { error: emailRes.error, message: null };
+  if (!emailRes.ok) return registerFormState({ error: emailRes.error });
 
-  const passwordRes = parsePassword(formData.get("password"), { requirePolicy: true });
-  if (!passwordRes.ok) return { error: passwordRes.error, message: null };
-
-  const confirmRaw = formData.get("confirmPassword");
-  const confirmPassword = typeof confirmRaw === "string" ? confirmRaw : "";
-  if (passwordRes.data !== confirmPassword) {
-    return { error: "Passwords do not match.", message: null };
+  const emailRate = await enforceRateLimit({
+    key: `auth:storefront-register:email:${emailRes.data}`,
+    limit: 5,
+    windowMs: 60 * 60_000,
+  });
+  if (!emailRate.allowed) {
+    return registerFormState({ error: authRateLimitMessage(emailRate.retryAfterMs) });
   }
 
-  const siteUrl =
-    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") || "http://localhost:3000";
-
   const adminClient = createSupabaseAdminClient();
-  const { data: createdAuth, error: authError } = await adminClient.auth.admin.createUser({
+  const { data: existingProfile } = await adminClient
+    .from("profiles")
+    .select("id")
+    .eq("email", emailRes.data)
+    .maybeSingle();
+  if (existingProfile) {
+    return registerFormState({
+      error: "An account with this email already exists. Please sign in instead.",
+    });
+  }
+
+  const started = await startB2bRegistrationOtp({
+    fullName: fullNameRes.data,
+    companyName: companyRes.data,
+    phoneCountryCode: phoneCodeRes.data,
+    phoneNumber: phoneRes.data,
     email: emailRes.data,
-    password: passwordRes.data,
-    email_confirm: false,
-    user_metadata: { full_name: fullNameRes.data },
+  });
+
+  if (!started.ok) {
+    return registerFormState({ error: started.error });
+  }
+
+  return registerFormState({
+    step: "otp",
+    email: started.email,
+    fullName: fullNameRes.data,
+    companyName: companyRes.data,
+    phoneCountryCode: phoneCodeRes.data,
+    phoneNumber: phoneRes.data,
+    setupRevealCode: started.setupRevealCode,
+    emailDelivered: started.emailDelivered,
+    message: started.emailDelivered
+      ? `We sent a 6-digit code to ${started.email}.`
+      : "Email delivery is not configured yet. Use the setup code below.",
+  });
+}
+
+function otpStepFromChallenge(
+  overrides: Partial<StorefrontRegisterActionState> = {},
+): StorefrontRegisterActionState {
+  return registerFormState({
+    step: "otp",
+    ...overrides,
+  });
+}
+
+/** Step 2: verify OTP and create the invited B2B agent account. */
+export async function verifyStorefrontRegisterOtpAction(
+  _prevState: StorefrontRegisterActionState,
+  formData: FormData,
+): Promise<StorefrontRegisterActionState> {
+  const challenge = await readB2bRegistrationChallenge();
+  const challengeFields = challenge
+    ? {
+        email: challenge.email,
+        fullName: challenge.fullName,
+        companyName: challenge.companyName,
+        phoneCountryCode: challenge.phoneCountryCode,
+        phoneNumber: challenge.phoneNumber,
+        emailDelivered: challenge.emailDelivered,
+        setupRevealCode: challenge.setupRevealCode ?? null,
+      }
+    : {};
+
+  const ip = await requestClientIp();
+  const rate = await enforceRateLimit({
+    key: `auth:storefront-register-otp:ip:${ip}`,
+    limit: 20,
+    windowMs: 60_000,
+  });
+  if (!rate.allowed) {
+    return otpStepFromChallenge({
+      ...challengeFields,
+      error: authRateLimitMessage(rate.retryAfterMs),
+    });
+  }
+
+  const otpRaw = formData.get("otpCode");
+  const otpCode = typeof otpRaw === "string" ? otpRaw : "";
+  const verified = await verifyB2bRegistrationOtp(otpCode);
+  if (!verified.ok) {
+    const still = await readB2bRegistrationChallenge();
+    return otpStepFromChallenge({
+      email: still?.email ?? challengeFields.email ?? null,
+      fullName: still?.fullName ?? challengeFields.fullName ?? null,
+      companyName: still?.companyName ?? challengeFields.companyName ?? null,
+      phoneCountryCode:
+        still?.phoneCountryCode ?? challengeFields.phoneCountryCode ?? null,
+      phoneNumber: still?.phoneNumber ?? challengeFields.phoneNumber ?? null,
+      emailDelivered: still?.emailDelivered ?? challengeFields.emailDelivered ?? true,
+      setupRevealCode: still?.setupRevealCode ?? challengeFields.setupRevealCode ?? null,
+      error: verified.error,
+    });
+  }
+
+  const draft = verified.draft;
+  const adminClient = createSupabaseAdminClient();
+  const temporaryPassword = generateTemporaryAgentPassword();
+
+  const { data: createdAuth, error: authError } = await adminClient.auth.admin.createUser({
+    email: draft.email,
+    password: temporaryPassword,
+    email_confirm: true,
+    user_metadata: {
+      full_name: draft.fullName,
+      company_name: draft.companyName,
+      phone_country_code: draft.phoneCountryCode,
+      phone_number: draft.phoneNumber,
+    },
   });
 
   if (authError || !createdAuth.user) {
-    return {
+    return registerFormState({
       error: mapSafeAdminError(authError, "Unable to create your account. Please try again."),
-      message: null,
-    };
+    });
   }
 
   const newUserId = createdAuth.user.id;
-
   const { error: rpcError } = await adminClient.rpc("self_register_b2b_agent", {
     p_user_id: newUserId,
-    p_full_name: fullNameRes.data,
+    p_full_name: draft.fullName,
+    p_company_name: draft.companyName,
+    p_phone_country_code: draft.phoneCountryCode,
+    p_phone_number: draft.phoneNumber,
   });
 
   if (rpcError) {
     await adminClient.auth.admin.deleteUser(newUserId);
-    return {
+    return registerFormState({
       error: mapSafeAdminError(
         rpcError,
         "Unable to complete registration. Please contact NGK support.",
       ),
-      message: null,
-    };
+    });
   }
 
-  const { data: linkData, error: linkError } = await adminClient.auth.admin.generateLink({
-    type: "signup",
-    email: emailRes.data,
-    password: passwordRes.data,
-    options: {
-      redirectTo: `${siteUrl}/auth/callback?next=/login`,
-    },
+  await sendB2bAgentRegistrationCompleteEmails({
+    agentName: draft.fullName,
+    agentEmail: draft.email,
+    companyName: draft.companyName,
+    phoneCountryCode: draft.phoneCountryCode,
+    phoneNumber: draft.phoneNumber,
   });
 
-  if (linkError || !linkData.properties?.action_link) {
-    return {
-      error: null,
-      message:
-        "Account created in pending status. Check your email to verify your address, then wait for an NGK admin to activate your B2B access before signing in.",
-    };
-  }
-
-  const actionLink = linkData.properties.action_link;
-  const emailed = await sendEmail({
-    category: "otp_security",
-    to: emailRes.data,
-    subject: "Verify your NGK Tours B2B agent account",
-    html: `<p>Hi ${fullNameRes.data},</p>
-<p>Thanks for registering as a B2B agent with NGK Tours.</p>
-<p><a href="${actionLink}">Verify your email address</a> to continue.</p>
-<p>After verification, an NGK administrator must activate your account before you can sign in.</p>`,
-    text: `Hi ${fullNameRes.data},\n\nVerify your email: ${actionLink}\n\nAfter verification, an NGK admin must activate your B2B account before you can sign in.`,
-  });
-
-  if (!emailed.ok) {
-    return {
-      error: null,
-      message:
-        "Account created as invited. We could not send the verification email automatically — contact NGK support to verify and activate your access.",
-    };
-  }
-
-  return {
-    error: null,
+  return registerFormState({
+    step: "done",
+    email: draft.email,
+    fullName: draft.fullName,
+    companyName: draft.companyName,
+    phoneCountryCode: draft.phoneCountryCode,
+    phoneNumber: draft.phoneNumber,
     message:
-      "Registration received. Verify your email, then wait for NGK admin activation before signing in.",
-  };
+      "Registration complete. Your email is verified and your B2B agent application is now waiting for NGK admin approval. You will be notified when your account is activated.",
+  });
+}
+
+export async function resendStorefrontRegisterOtpAction(
+  prevState: StorefrontRegisterActionState,
+  formData: FormData,
+): Promise<StorefrontRegisterActionState> {
+  void prevState;
+  void formData;
+  const existing = await readB2bRegistrationChallenge();
+  const ip = await requestClientIp();
+  const rate = await enforceRateLimit({
+    key: `auth:storefront-register-resend:ip:${ip}`,
+    limit: 5,
+    windowMs: 60 * 60_000,
+  });
+  if (!rate.allowed) {
+    return otpStepFromChallenge({
+      email: existing?.email ?? null,
+      fullName: existing?.fullName ?? null,
+      companyName: existing?.companyName ?? null,
+      phoneCountryCode: existing?.phoneCountryCode ?? null,
+      phoneNumber: existing?.phoneNumber ?? null,
+      error: authRateLimitMessage(rate.retryAfterMs),
+    });
+  }
+
+  const resent = await resendB2bRegistrationOtp();
+  if (!resent.ok) {
+    return otpStepFromChallenge({
+      email: existing?.email ?? null,
+      fullName: existing?.fullName ?? null,
+      companyName: existing?.companyName ?? null,
+      phoneCountryCode: existing?.phoneCountryCode ?? null,
+      phoneNumber: existing?.phoneNumber ?? null,
+      error: resent.error,
+    });
+  }
+
+  const refreshed = await readB2bRegistrationChallenge();
+  return otpStepFromChallenge({
+    email: resent.email,
+    fullName: refreshed?.fullName ?? existing?.fullName ?? null,
+    companyName: refreshed?.companyName ?? existing?.companyName ?? null,
+    phoneCountryCode:
+      refreshed?.phoneCountryCode ?? existing?.phoneCountryCode ?? null,
+    phoneNumber: refreshed?.phoneNumber ?? existing?.phoneNumber ?? null,
+    setupRevealCode: resent.setupRevealCode,
+    emailDelivered: resent.emailDelivered,
+    message: resent.emailDelivered
+      ? `A new code was sent to ${resent.email}.`
+      : "Email delivery is not configured yet. Use the setup code below.",
+  });
+}
+
+export async function clearStorefrontRegisterChallengeAction(): Promise<void> {
+  await clearB2bRegistrationChallenge();
 }
 
 export async function signOutStorefrontAction(): Promise<void> {

@@ -1,4 +1,4 @@
--- ============================================================================
+﻿-- ============================================================================
 -- NGK Tours - Canonical FULL Database Schema (database-ngk.sql)
 -- ============================================================================
 -- PURPOSE: Complete consolidated schema (source of truth for new/empty databases).
@@ -46,6 +46,15 @@ CREATE TABLE IF NOT EXISTS public.profiles (
       CHECK (status IN ('invited', 'active', 'suspended', 'deactivated')),
   mfa_enabled boolean NOT NULL DEFAULT true,
   mfa_bypass boolean NOT NULL DEFAULT false,
+  company_name text NOT NULL DEFAULT ''
+    CONSTRAINT profiles_company_name_len_chk
+      CHECK (char_length(company_name) <= 160),
+  phone_country_code text NOT NULL DEFAULT ''
+    CONSTRAINT profiles_phone_country_code_chk
+      CHECK (phone_country_code = '' OR phone_country_code ~ '^\+[0-9]{1,4}$'),
+  phone_number text NOT NULL DEFAULT ''
+    CONSTRAINT profiles_phone_number_chk
+      CHECK (phone_number = '' OR phone_number ~ '^[0-9]{5,15}$'),
   last_login_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -56,6 +65,12 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS mfa_enabled boolean NOT NULL DEFAULT true;
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS mfa_bypass boolean NOT NULL DEFAULT false;
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS company_name text NOT NULL DEFAULT '';
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS phone_country_code text NOT NULL DEFAULT '';
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS phone_number text NOT NULL DEFAULT '';
 
 CREATE UNIQUE INDEX IF NOT EXISTS profiles_email_lower_uidx
   ON public.profiles (lower(email));
@@ -876,6 +891,7 @@ BEGIN
          'dashboard.view',
          'users.read',
          'users.manage',
+         'users.delete',
          'roles.read',
          'roles.manage',
          'audit.read'
@@ -1928,6 +1944,7 @@ VALUES
   ('dashboard.view', 'dashboard', 'cms', 'View Dashboard', 'Access the internal admin dashboard.'),
   ('users.read', 'users', 'cms', 'Read Staff Users', 'View internal staff user directory and assigned roles.'),
   ('users.manage', 'users', 'cms', 'Manage Staff Users', 'Manage eligible internal staff profiles and role assignments.'),
+  ('users.delete', 'users', 'cms', 'Delete Portal Users', 'Permanently delete CMS/TMS staff and B2B agent accounts. Soft-delete may replace this later.'),
   ('roles.read', 'roles', 'cms', 'Read Roles & Permissions', 'View roles and permission mappings.'),
   ('roles.manage', 'roles', 'cms', 'Manage Roles & Permissions', 'Create, modify, and delete custom roles and manage role permissions.'),
   ('audit.read', 'audit', 'cms', 'Read Audit Logs', 'Inspect immutable administrative audit trail records.'),
@@ -1958,6 +1975,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('super_admin', 'dashboard.view'),
     ('super_admin', 'users.read'),
     ('super_admin', 'users.manage'),
+    ('super_admin', 'users.delete'),
     ('super_admin', 'roles.read'),
     ('super_admin', 'roles.manage'),
     ('super_admin', 'audit.read'),
@@ -2091,6 +2109,7 @@ WHERE code IN (
   'dashboard.view',
   'users.read',
   'users.manage',
+  'users.delete',
   'roles.read',
   'roles.manage',
   'audit.read',
@@ -2498,6 +2517,7 @@ BEGIN
          'dashboard.view',
          'users.read',
          'users.manage',
+         'users.delete',
          'roles.read',
          'roles.manage',
          'audit.read'
@@ -2841,6 +2861,104 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.admin_delete_portal_user(
+  p_user_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_actor_email text;
+  v_target public.profiles%ROWTYPE;
+  v_target_is_super_admin boolean := false;
+  v_active_super_admin_count integer := 0;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_has_cms_access()
+    AND public.current_user_has_permission('users.delete')
+  ) THEN
+    RAISE EXCEPTION 'Insufficient permissions to delete portal users' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'User id is required' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_user_id = v_actor_id THEN
+    RAISE EXCEPTION 'You cannot delete your own account' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT *
+    INTO v_target
+    FROM public.profiles p
+   WHERE p.id = p_user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Target portal user not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_target.account_type NOT IN ('staff', 'agent') THEN
+    RAISE EXCEPTION 'Only CMS/TMS staff or B2B agent accounts can be deleted' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    WHERE ur.user_id = p_user_id
+      AND r.slug = 'super_admin'
+  ) INTO v_target_is_super_admin;
+
+  IF v_target_is_super_admin THEN
+    SELECT COUNT(*)::integer
+      INTO v_active_super_admin_count
+      FROM public.user_roles ur
+      INNER JOIN public.roles r ON r.id = ur.role_id
+      INNER JOIN public.profiles p ON p.id = ur.user_id
+     WHERE r.slug = 'super_admin'
+       AND p.status = 'active'
+       AND p.account_type = 'staff';
+
+    IF v_active_super_admin_count <= 1 THEN
+      RAISE EXCEPTION 'Cannot delete the last active Super Admin'
+        USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+
+  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = v_actor_id;
+
+  PERFORM public.internal_write_audit_log(
+    v_actor_id,
+    v_actor_email,
+    'cms.users.delete',
+    'profiles',
+    p_user_id::text,
+    pg_catalog.jsonb_build_object(
+      'email', v_target.email,
+      'full_name', v_target.full_name,
+      'account_type', v_target.account_type,
+      'status', v_target.status,
+      'was_super_admin', v_target_is_super_admin,
+      'mode', 'permanent'
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'ok', true,
+    'user_id', p_user_id,
+    'email', v_target.email,
+    'account_type', v_target.account_type
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.admin_create_portal_role(
   p_name text,
   p_slug text,
@@ -3003,6 +3121,7 @@ REVOKE ALL ON FUNCTION
   public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[], boolean, boolean),
+  public.admin_delete_portal_user(uuid),
   public.admin_create_portal_role(text, text, text, text, text, uuid[]),
   public.admin_replace_role_permissions(uuid, uuid[])
 FROM PUBLIC, anon, authenticated, service_role;
@@ -3011,6 +3130,7 @@ GRANT EXECUTE ON FUNCTION
   public.admin_provision_portal_user(uuid, text, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[]),
   public.admin_update_portal_user(uuid, text, text, uuid[], boolean, boolean),
+  public.admin_delete_portal_user(uuid),
   public.admin_create_portal_role(text, text, text, text, text, uuid[]),
   public.admin_replace_role_permissions(uuid, uuid[])
 TO authenticated;
@@ -3227,13 +3347,19 @@ GRANT EXECUTE ON FUNCTION public.get_cms_auth_context() TO authenticated;
 -- ============================================================================
 
 -- Phase 3 Migration 08: Public B2B Agent self-registration RPC
--- Used by storefront /login Register form via the server-only admin client.
--- Creates an invited agent profile (pending email verify + admin activation)
--- and assigns the system `b2b_agent` role. MFA defaults remain enabled.
+-- Used by storefront /login Register form via the server-only admin client
+-- after email OTP verification. Creates an invited agent profile (pending
+-- admin activation) and assigns the system `b2b_agent` role.
+
+DROP FUNCTION IF EXISTS public.self_register_b2b_agent(uuid, text);
+DROP FUNCTION IF EXISTS public.self_register_b2b_agent(uuid, text, text, text, text);
 
 CREATE OR REPLACE FUNCTION public.self_register_b2b_agent(
   p_user_id uuid,
-  p_full_name text
+  p_full_name text,
+  p_company_name text,
+  p_phone_country_code text,
+  p_phone_number text
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -3242,12 +3368,30 @@ SET search_path = ''
 AS $$
 DECLARE
   v_clean_name text;
+  v_company text;
+  v_phone_cc text;
+  v_phone text;
   v_role_id uuid;
 BEGIN
   v_clean_name := pg_catalog.btrim(COALESCE(p_full_name, ''));
+  v_company := pg_catalog.btrim(COALESCE(p_company_name, ''));
+  v_phone_cc := pg_catalog.btrim(COALESCE(p_phone_country_code, ''));
+  v_phone := pg_catalog.regexp_replace(COALESCE(p_phone_number, ''), '[^0-9]', '', 'g');
 
   IF pg_catalog.char_length(v_clean_name) < 2 OR pg_catalog.char_length(v_clean_name) > 120 THEN
     RAISE EXCEPTION 'Full name must be between 2 and 120 characters' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.char_length(v_company) < 2 OR pg_catalog.char_length(v_company) > 160 THEN
+    RAISE EXCEPTION 'Company name must be between 2 and 160 characters' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_phone_cc !~ '^\+[0-9]{1,4}$' THEN
+    RAISE EXCEPTION 'Invalid phone country code' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_phone !~ '^[0-9]{5,15}$' THEN
+    RAISE EXCEPTION 'Invalid phone number' USING ERRCODE = '22023';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = p_user_id) THEN
@@ -3271,6 +3415,9 @@ BEGIN
 
   UPDATE public.profiles
      SET full_name = v_clean_name,
+         company_name = v_company,
+         phone_country_code = v_phone_cc,
+         phone_number = v_phone,
          account_type = 'agent',
          status = 'invited',
          mfa_enabled = true,
@@ -3287,27 +3434,32 @@ BEGIN
     'auth.b2b_agent.self_register',
     'profiles',
     p_user_id::text,
-    jsonb_build_object(
+    pg_catalog.jsonb_build_object(
       'account_type', 'agent',
       'status', 'invited',
-      'role_slug', 'b2b_agent'
+      'role_slug', 'b2b_agent',
+      'company_name', v_company,
+      'phone_country_code', v_phone_cc,
+      'phone_number', v_phone
     )
   );
 
-  RETURN jsonb_build_object(
+  RETURN pg_catalog.jsonb_build_object(
     'user_id', p_user_id,
     'account_type', 'agent',
     'status', 'invited',
     'role_slug', 'b2b_agent',
+    'company_name', v_company,
     'mfa_enabled', true
   );
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.self_register_b2b_agent(uuid, text)
+REVOKE ALL ON FUNCTION public.self_register_b2b_agent(uuid, text, text, text, text)
 FROM PUBLIC, anon, authenticated, service_role;
 
-GRANT EXECUTE ON FUNCTION public.self_register_b2b_agent(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.self_register_b2b_agent(uuid, text, text, text, text)
+TO service_role;
 
 -- ============================================================================
 -- SECTION: CMS BRANDING SETTINGS (Migration 09)
@@ -4030,11 +4182,14 @@ BEGIN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
 
-  IF p_max_upload_bytes IS NULL OR p_max_upload_bytes < 102400 OR p_max_upload_bytes > 52428800 THEN
+  IF p_max_upload_bytes IS NULL
+     OR p_max_upload_bytes < 102400
+     OR p_max_upload_bytes > 52428800 THEN
     RAISE EXCEPTION 'invalid_max_upload_bytes' USING ERRCODE = '22023';
   END IF;
 
-  IF p_allowed_mime_types IS NULL OR cardinality(p_allowed_mime_types) < 1 THEN
+  IF p_allowed_mime_types IS NULL
+     OR pg_catalog.cardinality(p_allowed_mime_types) < 1 THEN
     RAISE EXCEPTION 'invalid_allowed_mime_types' USING ERRCODE = '22023';
   END IF;
 
@@ -4053,16 +4208,16 @@ BEGIN
     'cms.media.storage_settings.update',
     'cms_media_storage_settings',
     '1',
-    jsonb_build_object(
+    pg_catalog.jsonb_build_object(
       'max_upload_bytes', p_max_upload_bytes,
-      'allowed_mime_types', to_jsonb(p_allowed_mime_types)
+      'allowed_mime_types', pg_catalog.to_jsonb(p_allowed_mime_types)
     )
   );
 
-  RETURN jsonb_build_object(
+  RETURN pg_catalog.jsonb_build_object(
     'id', v_row.id,
     'max_upload_bytes', v_row.max_upload_bytes,
-    'allowed_mime_types', to_jsonb(v_row.allowed_mime_types),
+    'allowed_mime_types', pg_catalog.to_jsonb(v_row.allowed_mime_types),
     'updated_at', v_row.updated_at
   );
 END;
@@ -4079,7 +4234,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_media_storage_settings%ROWTYPE;
-  v_message text := left(coalesce(p_message, ''), 500);
+  v_message text := pg_catalog.left(COALESCE(p_message, ''), 500);
   v_actor_id uuid := auth.uid();
   v_actor_email text;
 BEGIN
@@ -4091,7 +4246,7 @@ BEGIN
   END IF;
 
   UPDATE public.cms_media_storage_settings
-  SET last_connection_test_at = now(),
+  SET last_connection_test_at = pg_catalog.now(),
       last_connection_test_ok = p_ok,
       last_connection_test_message = NULLIF(v_message, ''),
       updated_by = v_actor_id
@@ -4106,10 +4261,10 @@ BEGIN
     'cms.media.storage_settings.connection_test',
     'cms_media_storage_settings',
     '1',
-    jsonb_build_object('ok', p_ok, 'message', v_message)
+    pg_catalog.jsonb_build_object('ok', p_ok, 'message', v_message)
   );
 
-  RETURN jsonb_build_object(
+  RETURN pg_catalog.jsonb_build_object(
     'last_connection_test_at', v_row.last_connection_test_at,
     'last_connection_test_ok', v_row.last_connection_test_ok,
     'last_connection_test_message', v_row.last_connection_test_message
@@ -4133,7 +4288,7 @@ BEGIN
   END IF;
 
   UPDATE public.cms_media_storage_settings
-  SET last_upload_at = now(),
+  SET last_upload_at = pg_catalog.now(),
       updated_by = auth.uid()
   WHERE id = 1;
 END;
@@ -4957,3 +5112,187 @@ GRANT EXECUTE ON FUNCTION public.admin_upsert_cms_email_template(text, text, tex
 
 REVOKE ALL ON FUNCTION public.admin_reset_cms_email_template(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_reset_cms_email_template(text, text) TO authenticated;
+
+-- ============================================================================
+-- B2B agent registration email template seeds
+-- (also in database-ngk-patch.sql for existing DBs)
+-- ============================================================================
+
+DELETE FROM public.cms_email_templates
+WHERE category = 'otp_security'
+  AND template_key = 'b2b_agent_verify_email';
+
+INSERT INTO public.cms_email_templates (
+  category, template_key, name, subject, html_body, text_body, is_active
+)
+VALUES
+(
+  'otp_security',
+  'b2b_agent_registration_otp',
+  'B2B Agent — Registration OTP',
+  'Your NGK Tours B2B registration code',
+  $html$<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your NGK Tours B2B registration code</title>
+</head>
+<body style="margin:0;padding:0;background:#ffffff;">
+  <div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1f1f1f;max-width:560px;padding:24px;">
+    <p style="margin:0 0 16px;">Hi {{agent_name}},</p>
+    <p style="margin:0 0 8px;">Your NGK Tours B2B registration code is:</p>
+    <p style="margin:12px 0 20px;font-size:28px;font-weight:700;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">{{otp_code}}</p>
+    <p style="margin:0;color:#4b5563;font-size:14px;">This code expires in {{expires_minutes}} minutes and can be used once. If you did not request it, you can safely ignore this email.</p>
+  </div>
+</body>
+</html>$html$,
+  $text$Hi {{agent_name}},
+
+Your NGK Tours B2B registration code is:
+
+{{otp_code}}
+
+This code expires in {{expires_minutes}} minutes and can be used once.$text$,
+  true
+),
+(
+  'otp_security',
+  'b2b_agent_registration_received',
+  'B2B Agent — Registration Received',
+  'NGK Tours received your B2B agent registration',
+  $html$<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Registration received</title></head>
+<body style="margin:0;padding:0;background:#f4f7fb;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7fb;padding:32px 16px;"><tr><td align="center">
+  <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+    <tr><td style="background:#0b3a6e;padding:20px 28px;"><p style="margin:0;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#93c5fd;">NGK Tours</p><h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#ffffff;">Registration received</h1></td></tr>
+    <tr><td style="padding:28px;">
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Thanks for registering <strong>{{company_name}}</strong> as a B2B agent with NGK Tours. Your email is verified and your application is now waiting for NGK admin review.</p>
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">We will email you when your account is approved. Questions? Contact {{support_email}}.</p>
+    </td></tr>
+  </table></td></tr></table>
+</body></html>$html$,
+  $text$Hi {{agent_name}},
+
+Thanks for registering {{company_name}}. Your email is verified and your application is waiting for NGK admin review.
+Support: {{support_email}}$text$,
+  true
+),
+(
+  'otp_security',
+  'b2b_agent_approved',
+  'B2B Agent — Account Approved',
+  'Your NGK Tours B2B agent account is approved',
+  $html$<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Account approved</title></head>
+<body style="margin:0;padding:0;background:#f4f7fb;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7fb;padding:32px 16px;"><tr><td align="center">
+  <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+    <tr><td style="background:#0b3a6e;padding:20px 28px;"><p style="margin:0;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#93c5fd;">NGK Tours</p><h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#ffffff;">Account approved</h1></td></tr>
+    <tr><td style="padding:28px;">
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Good news — your B2B agent account (<strong>{{agent_email}}</strong>) has been approved by {{approver_name}}. You can now sign in to the agent portal.</p>
+      <p style="margin:0 0 16px;"><a href="{{login_url}}" style="display:inline-block;background:#0b3a6e;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;">Sign in</a></p>
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">Need help? Contact {{support_email}}.</p>
+    </td></tr>
+  </table></td></tr></table>
+</body></html>$html$,
+  $text$Hi {{agent_name}},
+
+Your B2B agent account ({{agent_email}}) has been approved by {{approver_name}}.
+Sign in: {{login_url}}
+Support: {{support_email}}$text$,
+  true
+),
+(
+  'otp_security',
+  'b2b_agent_rejected',
+  'B2B Agent — Access Declined / Suspended',
+  'Update on your NGK Tours B2B agent account',
+  $html$<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Account status update</title></head>
+<body style="margin:0;padding:0;background:#f4f7fb;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7fb;padding:32px 16px;"><tr><td align="center">
+  <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+    <tr><td style="background:#0b3a6e;padding:20px 28px;"><p style="margin:0;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#93c5fd;">NGK Tours</p><h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#ffffff;">Account status update</h1></td></tr>
+    <tr><td style="padding:28px;">
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Your B2B agent account (<strong>{{agent_email}}</strong>) is now <strong>{{status_label}}</strong> and cannot sign in.</p>
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">If you believe this is a mistake, contact {{support_email}}.</p>
+    </td></tr>
+  </table></td></tr></table>
+</body></html>$html$,
+  $text$Hi {{agent_name}},
+
+Your B2B agent account ({{agent_email}}) is now {{status_label}} and cannot sign in.
+Contact: {{support_email}}$text$,
+  true
+),
+(
+  'internal_ops',
+  'b2b_agent_registration_alert',
+  'B2B Agent — New Registration Alert',
+  '[Ops] New B2B agent registration · {{agent_email}}',
+  $html$<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>New B2B agent registration</title></head>
+<body style="margin:0;padding:0;background:#f4f7fb;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7fb;padding:32px 16px;"><tr><td align="center">
+  <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+    <tr><td style="background:#0b3a6e;padding:20px 28px;"><p style="margin:0;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#93c5fd;">NGK Tours</p><h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#ffffff;">New B2B agent registration</h1></td></tr>
+    <tr><td style="padding:28px;">
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">A new B2B agent has registered and is waiting for activation.</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.8;"><strong>Name:</strong> {{agent_name}}<br/><strong>Company:</strong> {{company_name}}<br/><strong>Email:</strong> {{agent_email}}<br/><strong>Phone:</strong> {{phone_display}}<br/><strong>Registered:</strong> {{registered_at}}<br/><strong>Status:</strong> invited (pending approval)</p>
+      <p style="margin:0;"><a href="{{users_url}}" style="display:inline-block;background:#0b3a6e;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;">Review in CMS Users</a></p>
+    </td></tr>
+  </table></td></tr></table>
+</body></html>$html$,
+  $text$New B2B agent registration
+
+Name: {{agent_name}}
+Company: {{company_name}}
+Email: {{agent_email}}
+Phone: {{phone_display}}
+Registered: {{registered_at}}
+Status: invited
+
+Review: {{users_url}}$text$,
+  true
+),
+(
+  'internal_ops',
+  'b2b_agent_approved_admin',
+  'B2B Agent — Approval Confirmation (Admin)',
+  '[Ops] B2B agent approved · {{agent_email}}',
+  $html$<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>B2B agent approved</title></head>
+<body style="margin:0;padding:0;background:#f4f7fb;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7fb;padding:32px 16px;"><tr><td align="center">
+  <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+    <tr><td style="background:#0b3a6e;padding:20px 28px;"><p style="margin:0;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#93c5fd;">NGK Tours</p><h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#ffffff;">B2B agent approved</h1></td></tr>
+    <tr><td style="padding:28px;">
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">The following B2B agent account is now active.</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.8;"><strong>Agent:</strong> {{agent_name}} ({{agent_email}})<br/><strong>Approved by:</strong> {{approver_name}} ({{approver_email}})<br/><strong>When:</strong> {{approved_at}}</p>
+      <p style="margin:0;"><a href="{{users_url}}" style="display:inline-block;background:#0b3a6e;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;">Open CMS Users</a></p>
+    </td></tr>
+  </table></td></tr></table>
+</body></html>$html$,
+  $text$B2B agent approved
+
+Agent: {{agent_name}} ({{agent_email}})
+Approved by: {{approver_name}} ({{approver_email}})
+When: {{approved_at}}
+
+{{users_url}}$text$,
+  true
+)
+ON CONFLICT (category, template_key) DO UPDATE
+SET name = EXCLUDED.name,
+    subject = EXCLUDED.subject,
+    html_body = EXCLUDED.html_body,
+    text_body = EXCLUDED.text_body,
+    is_active = EXCLUDED.is_active,
+    updated_at = now();
+
+NOTIFY pgrst, 'reload schema';

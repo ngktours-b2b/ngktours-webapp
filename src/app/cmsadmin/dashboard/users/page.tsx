@@ -22,6 +22,7 @@ export default async function CmsUsersManagementPage() {
     staff.permissions.includes("users.read") ||
     staff.permissions.includes("users.manage");
   const canManage = isSuperAdmin || staff.permissions.includes("users.manage");
+  const canDelete = isSuperAdmin || staff.permissions.includes("users.delete");
 
   if (!canRead) {
     redirect("/cmsadmin/dashboard");
@@ -36,6 +37,8 @@ export default async function CmsUsersManagementPage() {
       cmsRoles={cmsRoles}
       tmsRoles={tmsRoles}
       canManage={canManage}
+      canDelete={canDelete}
+      currentUserId={staff.userId}
       isSuperAdmin={isSuperAdmin}
       migrationPending={migrationPending}
     />

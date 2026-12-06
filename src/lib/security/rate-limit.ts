@@ -2,7 +2,7 @@ import "server-only";
 
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
-import { consumeRateLimit as consumeInMemoryRateLimit } from "@/lib/media/rate-limit";
+import { consumeRateLimit as consumeInMemoryRateLimit } from "@/lib/security/rate-limit-memory";
 
 export {
   authRateLimitMessage,

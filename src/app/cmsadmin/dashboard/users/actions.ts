@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
+import {
+  sendB2bAgentApprovedEmails,
+  sendB2bAgentRejectedEmail,
+} from "@/lib/email/b2b-agent-emails";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
@@ -14,7 +18,7 @@ import {
   parseUuid,
   parseUuidList,
 } from "@/lib/validation/cms";
-import type { AccountType } from "@/types/rbac";
+import type { AccountStatus, AccountType } from "@/types/rbac";
 
 export type UserMutationState = {
   ok: boolean;
@@ -142,6 +146,12 @@ export async function updatePortalUserAction(
     };
   }
 
+  const { data: existingProfile } = await supabase
+    .from("profiles")
+    .select("email, full_name, account_type, status")
+    .eq("id", userIdRes.data)
+    .maybeSingle();
+
   const { error: rpcError } = await supabase.rpc("admin_update_portal_user", {
     p_user_id: userIdRes.data,
     p_full_name: fullNameRes.data,
@@ -159,6 +169,114 @@ export async function updatePortalUserAction(
     };
   }
 
+  if (existingProfile?.account_type === "agent") {
+    const previousStatus = existingProfile.status as AccountStatus;
+    const nextStatus = statusRes.data;
+    const agentEmail = existingProfile.email;
+    const agentName = fullNameRes.data;
+
+    if (previousStatus === "invited" && nextStatus === "active") {
+      await sendB2bAgentApprovedEmails({
+        agentName,
+        agentEmail,
+        approverName: actor.fullName,
+        approverEmail: actor.email,
+      });
+    } else if (
+      (previousStatus === "invited" || previousStatus === "active") &&
+      (nextStatus === "suspended" || nextStatus === "deactivated")
+    ) {
+      await sendB2bAgentRejectedEmail({
+        agentName,
+        agentEmail,
+        status: nextStatus,
+      });
+    }
+  }
+
   revalidatePath("/cmsadmin/dashboard/users");
   return { ok: true, message: "User updated successfully.", error: null };
+}
+
+export async function deletePortalUserAction(
+  _prevState: UserMutationState,
+  formData: FormData,
+): Promise<UserMutationState> {
+  const supabase = await createSupabaseServerClient();
+  const actor = await getVerifiedCmsContext(supabase);
+  if (!actor || !actor.permissions.includes("users.delete")) {
+    return {
+      ok: false,
+      message: null,
+      error: "You do not have permission to permanently delete users.",
+    };
+  }
+
+  const userIdRes = parseUuid(formData.get("userId"), "User ID");
+  if (!userIdRes.ok) return { ok: false, message: null, error: userIdRes.error };
+
+  if (userIdRes.data === actor.userId) {
+    return { ok: false, message: null, error: "You cannot delete your own account." };
+  }
+
+  const confirmRaw = formData.get("confirmEmail");
+  const confirmEmail =
+    typeof confirmRaw === "string" ? confirmRaw.trim().toLowerCase() : "";
+
+  const { data: target, error: loadError } = await supabase
+    .from("profiles")
+    .select("id, email, full_name, account_type")
+    .eq("id", userIdRes.data)
+    .maybeSingle();
+
+  if (loadError || !target) {
+    return {
+      ok: false,
+      message: null,
+      error: mapSafeAdminError(loadError, "User was not found."),
+    };
+  }
+
+  if (confirmEmail !== target.email.toLowerCase()) {
+    return {
+      ok: false,
+      message: null,
+      error: "Type the user's email exactly to confirm permanent deletion.",
+    };
+  }
+
+  const { error: rpcError } = await supabase.rpc("admin_delete_portal_user", {
+    p_user_id: userIdRes.data,
+  });
+
+  if (rpcError) {
+    return {
+      ok: false,
+      message: null,
+      error: mapSafeAdminError(rpcError, "Unable to authorize permanent deletion."),
+    };
+  }
+
+  const adminClient = createSupabaseAdminClient();
+  const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(
+    userIdRes.data,
+  );
+
+  if (authDeleteError) {
+    return {
+      ok: false,
+      message: null,
+      error: mapSafeAdminError(
+        authDeleteError,
+        "Authorization succeeded but Auth user deletion failed. Contact support.",
+      ),
+    };
+  }
+
+  revalidatePath("/cmsadmin/dashboard/users");
+  return {
+    ok: true,
+    message: `Permanently deleted ${target.full_name || target.email}.`,
+    error: null,
+  };
 }
