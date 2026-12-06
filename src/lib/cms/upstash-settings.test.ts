@@ -12,6 +12,7 @@ function canManageUpstashSettings(
 ): boolean {
   if (!staff) return false;
   if (staff.roleSlugs.includes("super_admin")) return true;
+  if (staff.roleSlugs.includes("admin")) return true;
   return staff.permissions.includes("cms.upstash.manage");
 }
 
@@ -57,7 +58,7 @@ describe("Upstash CMS settings permissions", () => {
     assert.equal(canManageUpstashSettings(staff), true);
   });
 
-  it("allows staff with cms.upstash.manage", () => {
+  it("allows admin role without the explicit permission row", () => {
     const staff: VerifiedStaffContext = {
       userId: "00000000-0000-0000-0000-000000000002",
       email: "ops@example.com",
@@ -65,6 +66,19 @@ describe("Upstash CMS settings permissions", () => {
       accountType: "staff",
       status: "active",
       roleSlugs: ["admin"],
+      permissions: ["users.manage"],
+    };
+    assert.equal(canManageUpstashSettings(staff), true);
+  });
+
+  it("allows staff with cms.upstash.manage", () => {
+    const staff: VerifiedStaffContext = {
+      userId: "00000000-0000-0000-0000-000000000004",
+      email: "redis@example.com",
+      fullName: "Redis Manager",
+      accountType: "staff",
+      status: "active",
+      roleSlugs: ["operations_staff"],
       permissions: ["cms.upstash.manage"],
     };
     assert.equal(canManageUpstashSettings(staff), true);

@@ -78,7 +78,12 @@ const SETTINGS_SUBMENU: SubNavItem[] = [
   {
     label: "Upstash Redis",
     href: "/cmsadmin/dashboard/settings/upstash",
-    requiredAnyPermissions: ["cms.upstash.manage"],
+    // Visible for Admin/Super Admin even if cms.upstash.manage is not seeded yet.
+    requiredAnyPermissions: [
+      "cms.upstash.manage",
+      "users.manage",
+      "roles.manage",
+    ],
   },
   {
     label: "Storage Settings",

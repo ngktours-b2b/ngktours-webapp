@@ -14,7 +14,10 @@ export function canManageUpstashSettings(
   staff: VerifiedStaffContext | null | undefined,
 ): boolean {
   if (!staff) return false;
+  // Match Database settings: elevated operators can access before/without a
+  // freshly seeded cms.upstash.manage row (common on Vercel until patch apply).
   if (staff.roleSlugs.includes("super_admin")) return true;
+  if (staff.roleSlugs.includes("admin")) return true;
   return staff.permissions.includes("cms.upstash.manage");
 }
 
