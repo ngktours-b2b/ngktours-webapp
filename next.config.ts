@@ -109,25 +109,34 @@ function buildSupabaseImageRemotePattern():
 
 const supabaseImageRemotePattern = buildSupabaseImageRemotePattern();
 
-function buildR2ImageRemotePattern():
-  | { protocol: "https"; hostname: string; pathname: string }
-  | null {
-  const raw = process.env.R2_PUBLIC_URL?.trim();
-  if (!raw) return null;
-  try {
-    const hostname = new URL(raw).hostname;
-    if (!hostname) return null;
-    return {
-      protocol: "https",
-      hostname,
-      pathname: "/**",
-    };
-  } catch {
-    return null;
-  }
-}
+function buildR2ImageRemotePatterns(): Array<{
+  protocol: "https";
+  hostname: string;
+  pathname: string;
+}> {
+  const patterns: Array<{ protocol: "https"; hostname: string; pathname: string }> = [
+    // Cloudflare R2 public bucket hostnames (pub-*.r2.dev) even when R2_PUBLIC_URL is unset locally.
+    { protocol: "https", hostname: "*.r2.dev", pathname: "/**" },
+  ];
 
-const r2ImageRemotePattern = buildR2ImageRemotePattern();
+  const raw = process.env.R2_PUBLIC_URL?.trim();
+  if (raw) {
+    try {
+      const hostname = new URL(raw).hostname;
+      if (hostname) {
+        patterns.push({
+          protocol: "https",
+          hostname,
+          pathname: "/**",
+        });
+      }
+    } catch {
+      // ignore invalid R2_PUBLIC_URL
+    }
+  }
+
+  return patterns;
+}
 
 const nextConfig: NextConfig = {
   /* config options here */
@@ -139,7 +148,7 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
       ...(supabaseImageRemotePattern ? [supabaseImageRemotePattern] : []),
-      ...(r2ImageRemotePattern ? [r2ImageRemotePattern] : []),
+      ...buildR2ImageRemotePatterns(),
     ],
   },
   turbopack: {

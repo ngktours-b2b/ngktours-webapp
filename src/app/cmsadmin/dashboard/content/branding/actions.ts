@@ -259,15 +259,21 @@ async function uploadLogoFile(
     };
   }
 
-  const originalFilename = `${SLOT_CONTENT_SLUG[slot]}-${Date.now()}.${
+  const ext =
     declaredMime === "image/jpeg"
       ? "jpg"
       : declaredMime === "image/svg+xml"
         ? "svg"
         : declaredMime.includes("icon")
           ? "ico"
-          : declaredMime.split("/")[1] || "bin"
-  }`;
+          : declaredMime.split("/")[1] || "bin";
+
+  // Keep the uploader's display name (e.g. logo.png) in the gallery.
+  // Object keys stay unique via buildMediaObjectKey's token — do not rename the original.
+  const rawName = file.name.trim().slice(0, 255) || `logo.${ext}`;
+  const originalFilename = rawName.includes(".")
+    ? rawName
+    : `${rawName}.${ext}`;
 
   const objectKey = buildMediaObjectKey({
     category: "branding",

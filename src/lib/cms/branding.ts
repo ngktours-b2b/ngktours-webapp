@@ -119,7 +119,7 @@ async function loadPublicBrandingSettings(): Promise<{
 
 const getCrossRequestBrandingSettings = unstable_cache(
   loadPublicBrandingSettings,
-  ["cms-branding-settings-v2"],
+  ["cms-branding-settings-v3"],
   {
     revalidate: 60,
     tags: [CMS_BRANDING_CACHE_TAG],
