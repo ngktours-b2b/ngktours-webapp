@@ -207,7 +207,10 @@ export function DatabaseSettingsClient({
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="mb-2 text-sm font-semibold text-slate-900">Schema health</h2>
         <p className="mb-3 text-xs text-slate-500">
-          Core tables required for CMS login, RBAC, branding, and media.
+          Core tables required for CMS login, RBAC, branding, media, and SMTP. If any show
+          Missing, run <code className="font-mono">database-ngk-patch.sql</code> in the Supabase
+          SQL Editor, then click Test connection again. Branding logos also need{" "}
+          <code className="font-mono">R2_*</code> keys in <code className="font-mono">.env.local</code>.
         </p>
         <div className="divide-y divide-slate-100">
           {test ? (

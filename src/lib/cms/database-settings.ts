@@ -138,7 +138,8 @@ async function probeTable(
         id,
         label,
         ok: false,
-        detail: "Missing — apply database-ngk.sql in the Supabase SQL Editor",
+        detail:
+          "Missing — apply database-ngk-patch.sql (or the CMS sections of database-ngk.sql) in the Supabase SQL Editor",
       };
     }
     return { id, label, ok: false, detail: message };

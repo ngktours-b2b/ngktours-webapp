@@ -3314,7 +3314,7 @@ GRANT EXECUTE ON FUNCTION public.self_register_b2b_agent(uuid, text) TO service_
 
 -- Phase 3 Migration 09: CMS Branding Settings
 -- Singleton public branding row, dedicated permission, public-read RLS,
--- update RPC with audit logging, and a public Storage bucket for logo assets.
+-- and update RPC with audit logging. Logo files are stored in Cloudflare R2.
 
 -- ============================================================================
 -- 1. Permission seed

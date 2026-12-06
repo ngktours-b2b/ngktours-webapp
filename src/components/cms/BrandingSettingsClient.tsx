@@ -26,6 +26,24 @@ type BrandingSettingsClientProps = {
 
 const INITIAL_STATE: BrandingMutationState = { ok: false, message: null, error: null };
 
+/** Locale/timezone-stable stamp so SSR and client markup match. */
+function formatBrandingUpdatedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return (
+    new Intl.DateTimeFormat("en-GB", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZone: "UTC",
+    }).format(date) + " UTC"
+  );
+}
+
 type LogoSizeField = "logo_header" | "logo_footer" | "logo_cms" | "logo_mark";
 
 type LogoFieldConfig = {
@@ -423,7 +441,7 @@ export function BrandingSettingsClient({
             <p className="text-xs text-slate-500">
               Last updated{" "}
               <time dateTime={branding.updatedAt}>
-                {new Date(branding.updatedAt).toLocaleString()}
+                {formatBrandingUpdatedAt(branding.updatedAt)}
               </time>
             </p>
           ) : null}
