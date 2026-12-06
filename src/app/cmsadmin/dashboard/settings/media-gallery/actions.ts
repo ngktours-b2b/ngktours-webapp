@@ -10,7 +10,10 @@ import {
   loadMediaStorageSettings,
   mapMediaRow,
 } from "@/lib/cms/media";
-import { canManageCmsMedia } from "@/lib/media/permissions";
+import {
+  canManageBrandingMedia,
+  canManageCmsMedia,
+} from "@/lib/media/permissions";
 import {
   detectMimeFromBytes,
   isAllowedMimeType,
@@ -129,22 +132,39 @@ function categoryRequiresDestination(category: MediaCategory): boolean {
   );
 }
 
-async function requireMediaManager() {
+async function requireMediaManager(category?: MediaCategory | "all" | null) {
   const supabase = await createSupabaseServerClient();
   const staff = await getVerifiedCmsContext(supabase);
-  if (!canManageCmsMedia(staff)) {
+  if (!staff) {
     return { ok: false as const, error: "You do not have permission to manage media." };
   }
-  return { ok: true as const, supabase, staff: staff! };
+  if (canManageCmsMedia(staff)) {
+    return { ok: true as const, supabase, staff };
+  }
+  // Branding managers may browse/upload branding assets (and "all" is scoped to branding).
+  if (
+    canManageBrandingMedia(staff) &&
+    (!category || category === "branding" || category === "all")
+  ) {
+    return { ok: true as const, supabase, staff };
+  }
+  return { ok: false as const, error: "You do not have permission to manage media." };
 }
 
 export async function searchMediaAssetsAction(
   filters: MediaListFilters,
 ): Promise<{ ok: true; result: MediaListResult } | { ok: false; error: string }> {
-  const gate = await requireMediaManager();
+  const categoryFilter = filters.category ?? "all";
+  const gate = await requireMediaManager(categoryFilter);
   if (!gate.ok) return { ok: false, error: gate.error };
 
-  const { result, migrationPending } = await listMediaAssets(gate.supabase, filters);
+  // Branding-only managers are restricted to branding assets even if "all" is requested.
+  const scopedFilters: MediaListFilters =
+    !canManageCmsMedia(gate.staff) && categoryFilter !== "branding"
+      ? { ...filters, category: "branding" }
+      : filters;
+
+  const { result, migrationPending } = await listMediaAssets(gate.supabase, scopedFilters);
   if (migrationPending) {
     return {
       ok: false,
@@ -161,7 +181,12 @@ export async function createMediaPresignedUploadAction(
   | { ok: true; upload: PresignUploadResult; warning?: string }
   | { ok: false; error: string }
 > {
-  const gate = await requireMediaManager();
+  const category = parseCategory(input.category);
+  if (!category) {
+    return { ok: false, error: "Select a valid media category." };
+  }
+
+  const gate = await requireMediaManager(category);
   if (!gate.ok) return { ok: false, error: gate.error };
 
   const rate = consumeRateLimit({
@@ -171,11 +196,6 @@ export async function createMediaPresignedUploadAction(
   });
   if (!rate.allowed) {
     return { ok: false, error: "Upload rate limit reached. Please wait and try again." };
-  }
-
-  const category = parseCategory(input.category);
-  if (!category) {
-    return { ok: false, error: "Select a valid media category." };
   }
 
   const { settings, migrationPending } = await loadMediaStorageSettings(gate.supabase);
@@ -273,7 +293,12 @@ export async function createMediaPresignedUploadAction(
 export async function confirmMediaUploadAction(
   input: ConfirmUploadInput,
 ): Promise<MediaActionState> {
-  const gate = await requireMediaManager();
+  const category = parseCategory(input.category);
+  if (!category) {
+    return { ok: false, message: null, error: "Invalid media category." };
+  }
+
+  const gate = await requireMediaManager(category);
   if (!gate.ok) return { ok: false, message: null, error: gate.error };
 
   const rate = consumeRateLimit({
@@ -287,11 +312,6 @@ export async function confirmMediaUploadAction(
       message: null,
       error: "Too many upload confirmations. Please wait and try again.",
     };
-  }
-
-  const category = parseCategory(input.category);
-  if (!category) {
-    return { ok: false, message: null, error: "Invalid media category." };
   }
 
   const objectKey = input.objectKey.trim();
@@ -542,7 +562,7 @@ export async function deleteMediaAssetsAction(input: {
   ids: string[];
   force?: boolean;
 }): Promise<MediaActionState> {
-  const gate = await requireMediaManager();
+  const gate = await requireMediaManager("branding");
   if (!gate.ok) return { ok: false, message: null, error: gate.error };
 
   const rate = consumeRateLimit({
@@ -577,6 +597,17 @@ export async function deleteMediaAssetsAction(input: {
       message: null,
       error: mapSafeAdminError(error, "Unable to load media for deletion."),
     };
+  }
+
+  if (!canManageCmsMedia(gate.staff)) {
+    const nonBranding = rows.filter((row) => row.category !== "branding");
+    if (nonBranding.length > 0) {
+      return {
+        ok: false,
+        message: null,
+        error: "Branding managers can only delete branding media assets.",
+      };
+    }
   }
 
   const referenced = rows.filter(

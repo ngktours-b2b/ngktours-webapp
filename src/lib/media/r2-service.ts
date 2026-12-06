@@ -142,6 +142,57 @@ export async function createPresignedUploadUrl(options: {
   }
 }
 
+/**
+ * Server-side PutObject for trusted CMS workflows (e.g. branding logo uploads).
+ * Prefer browser → presigned URL for large gallery uploads; use this for small trusted files.
+ */
+export async function putR2Object(options: {
+  objectKey: string;
+  body: Uint8Array;
+  mimeType: string;
+}): Promise<
+  | { ok: true; objectKey: string; bucketName: string; publicUrl: string }
+  | R2ServiceError
+> {
+  if (!assertSafeObjectKey(options.objectKey)) {
+    return fail("invalid_key", "The generated object key is not allowed.");
+  }
+
+  const configured = getConfiguredR2();
+  if (!configured.ok) {
+    return fail(
+      "missing_config",
+      `R2 is not fully configured. Missing: ${configured.missing.join(", ")}.`,
+    );
+  }
+
+  const { client, config } = configured;
+
+  try {
+    await client.send(
+      new PutObjectCommand({
+        Bucket: config.bucketName,
+        Key: options.objectKey,
+        Body: options.body,
+        ContentType: options.mimeType,
+        ContentLength: options.body.byteLength,
+        CacheControl: "public, max-age=31536000, immutable",
+      }),
+    );
+
+    return {
+      ok: true,
+      objectKey: options.objectKey,
+      bucketName: config.bucketName,
+      publicUrl: buildPublicMediaUrl(options.objectKey, config.publicUrl),
+    };
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "Failed to upload the object to R2.";
+    return fail("put_failed", detail);
+  }
+}
+
 export async function headR2Object(
   objectKey: string,
 ): Promise<

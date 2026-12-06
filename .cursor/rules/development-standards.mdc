@@ -70,9 +70,9 @@ alwaysApply: true
 - Maintain strict HTTP security headers in `next.config.js` (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
 
 ### 6. File Storage & Media Security (Cloudflare R2 & Private Documents)
-- Public website media: Store branding, logos, tour images, hotel images, transfer images, package galleries, destination images and other public CMS-managed assets in Cloudflare R2.
+- Public website / CMS media: Store branding, logos, icons, favicons, tour images, hotel images, transfer images, package galleries, destination images and other public CMS-managed assets in **Cloudflare R2 only**. Do not use Supabase Storage for website or CMS media.
 
-- Private customer documents: Store passports, IDs, confidential invoices and other sensitive customer uploads in private Supabase Storage buckets unless another private storage architecture is explicitly approved.
+- Private customer documents: When passport/ID or other sensitive uploads are implemented, use a separate approved **private** storage provider. Do not invent Supabase Storage media buckets for public assets.
 
 - Never store sensitive customer documents in publicly accessible R2 buckets.
 

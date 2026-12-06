@@ -54,8 +54,6 @@ export const BRANDING_LOGO_SIZES: readonly BrandingLogoSize[] = [
   "free",
 ] as const;
 
-export const CMS_BRANDING_STORAGE_BUCKET = "cms-branding";
-
 export function isBrandingLogoSize(value: string): value is BrandingLogoSize {
   return (BRANDING_LOGO_SIZES as readonly string[]).includes(value);
 }

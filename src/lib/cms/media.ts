@@ -395,3 +395,20 @@ export async function findMediaByFilenameCategory(
   if (error || !data) return null;
   return mapMediaRow(data as MediaRow);
 }
+
+export async function findMediaByObjectKey(
+  supabase: SupabaseClient<Database>,
+  objectKey: string,
+): Promise<MediaAsset | null> {
+  const key = objectKey.trim();
+  if (!key) return null;
+
+  const { data, error } = await supabase
+    .from("cms_media_assets")
+    .select("*, cms_destinations(name, slug)")
+    .eq("object_key", key)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return mapMediaRow(data as MediaRow);
+}

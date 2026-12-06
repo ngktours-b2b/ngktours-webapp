@@ -33,17 +33,17 @@ When implementing approved backend modules:
 ---------------------------
 ## Media Storage Architecture (Cloudflare R2)
 
-Use Cloudflare R2 as the centralized object storage for public website and CMS-managed media.
-Do not store public website media in the Next.js application repository, local filesystem, or Supabase Storage.
+Use Cloudflare R2 as the **only** object storage for public website and CMS-managed media.
+Do not store public website or CMS media in the Next.js application repository, local filesystem, or Supabase Storage.
 Use R2 for:
--Website branding: logos, icons, banners and brand assets.
+-Website branding: logos, icons, favicons, marks, banners and brand assets (`branding/` keys; CMS Branding + Media Gallery).
 -Tours: cover images, galleries and destination-specific images.
 -Hotels: property images, room images and galleries.
 -Transfers: vehicle images and service-related media.
 -Packages: package cover images and galleries.
 -Destinations: destination banners, images and related media.
 -Other future travel categories and CMS-managed media.
-Keep customer-sensitive documents, passport/ID uploads, confidential invoices and other private files in private storage (Supabase Storage unless another provider is explicitly approved). Never place sensitive documents in publicly accessible R2 buckets.
+There is no Supabase Storage bucket for branding or public CMS media. Sensitive customer documents (passports/IDs, confidential uploads), when implemented, must use a separate approved **private** storage provider — never place them in publicly accessible R2 buckets.
 
 ### R2 Folder Structure & Naming Convention
 
