@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId } from "react";
+import { useCallback, useEffect, useId, useTransition } from "react";
+import { clearStorefrontHalfSessionAction } from "@/app/(public)/login/actions";
 import { StorefrontAuthPanel } from "@/components/auth/StorefrontAuthPanel";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { BRAND_NAME } from "@/lib/brand";
@@ -18,11 +19,20 @@ export function StorefrontAuthModal({
   returnTo = "/",
 }: StorefrontAuthModalProps) {
   const titleId = useId();
+  const [isClosing, startClose] = useTransition();
+
+  const handleClose = useCallback(() => {
+    startClose(() => {
+      void clearStorefrontHalfSessionAction().then(() => {
+        onClose();
+      });
+    });
+  }, [onClose, startClose]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleClose();
     };
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -31,7 +41,7 @@ export function StorefrontAuthModal({
       document.body.style.overflow = prev;
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [open, handleClose]);
 
   if (!open) return null;
 
@@ -41,7 +51,8 @@ export function StorefrontAuthModal({
         type="button"
         className="auth-modal-backdrop"
         aria-label="Close sign in"
-        onClick={onClose}
+        disabled={isClosing}
+        onClick={handleClose}
       />
 
       <div className="auth-modal-panel">
@@ -55,18 +66,10 @@ export function StorefrontAuthModal({
               Sign in or register as a B2B agent to continue.
             </p>
           </div>
-          <button
-            type="button"
-            className="auth-modal-close"
-            aria-label="Close"
-            onClick={onClose}
-          >
-            <MaterialIcon name="close" className="text-[22px]" />
-          </button>
         </div>
 
         <div className="auth-modal-body">
-          <StorefrontAuthPanel returnTo={returnTo} />
+          <StorefrontAuthPanel returnTo={returnTo} onCancel={handleClose} />
           <p className="auth-modal-footnote">
             <MaterialIcon name="info" className="mt-0.5 shrink-0 text-[16px]" />
             <span>

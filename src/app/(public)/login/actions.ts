@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { completePasswordLoginWithMfa } from "@/lib/auth/complete-password-login";
-import { clearMfaVerifiedState } from "@/lib/auth/login-mfa";
+import {
+  clearMfaVerifiedState,
+  isMfaVerifiedForSession,
+  requestClientIp,
+} from "@/lib/auth/login-mfa";
+import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
 import { resolveSafeReturnPath } from "@/lib/auth/safe-return-path";
 import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
 import { sendEmail } from "@/lib/email/send-email";
@@ -11,7 +16,6 @@ import {
   authRateLimitMessage,
   enforceRateLimit,
 } from "@/lib/security/rate-limit";
-import { requestClientIp } from "@/lib/auth/login-mfa";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
@@ -20,9 +24,14 @@ import {
   parseFullName,
   parsePassword,
 } from "@/lib/validation/cms";
+import type { VerifiedStorefrontUser } from "@/types/rbac";
 
 export type StorefrontLoginActionState = {
   error: string | null;
+  step: "password" | "otp";
+  email: string | null;
+  setupRevealCode: string | null;
+  emailDelivered: boolean;
 };
 
 export type StorefrontRegisterActionState = {
@@ -32,6 +41,33 @@ export type StorefrontRegisterActionState = {
 
 const GENERIC_LOGIN_ERROR =
   "Invalid email, password, or account permissions. TMS staff and B2B agent accounts only.";
+
+function passwordState(
+  error: string | null = null,
+): StorefrontLoginActionState {
+  return {
+    error,
+    step: "password",
+    email: null,
+    setupRevealCode: null,
+    emailDelivered: true,
+  };
+}
+
+/**
+ * MFA-verified storefront identity for header/client sync.
+ * Half-sessions (password OK, OTP pending) return null so the UI stays signed out.
+ */
+export async function getStorefrontSessionUserAction(): Promise<VerifiedStorefrontUser | null> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const mfa = await assertMfaSatisfied(supabase);
+    if (!mfa.ok) return null;
+    return await getVerifiedStorefrontUserContext(supabase);
+  } catch {
+    return null;
+  }
+}
 
 export async function signInStorefrontAction(
   _prevState: StorefrontLoginActionState,
@@ -44,14 +80,14 @@ export async function signInStorefrontAction(
     windowMs: 60_000,
   });
   if (!rate.allowed) {
-    return { error: authRateLimitMessage(rate.retryAfterMs) };
+    return passwordState(authRateLimitMessage(rate.retryAfterMs));
   }
 
   const emailRes = parseEmail(formData.get("email"));
   const passwordRes = parsePassword(formData.get("password"));
 
   if (!emailRes.ok || !passwordRes.ok) {
-    return { error: "Please enter a valid email address and password." };
+    return passwordState("Please enter a valid email address and password.");
   }
 
   const emailRate = await enforceRateLimit({
@@ -60,7 +96,7 @@ export async function signInStorefrontAction(
     windowMs: 60_000,
   });
   if (!emailRate.allowed) {
-    return { error: authRateLimitMessage(emailRate.retryAfterMs) };
+    return passwordState(authRateLimitMessage(emailRate.retryAfterMs));
   }
 
   const supabase = await createSupabaseServerClient();
@@ -71,13 +107,13 @@ export async function signInStorefrontAction(
   });
 
   if (signInError || !signInData.session || !signInData.user) {
-    return { error: GENERIC_LOGIN_ERROR };
+    return passwordState(GENERIC_LOGIN_ERROR);
   }
 
   const storefrontUser = await getVerifiedStorefrontUserContext(supabase);
   if (!storefrontUser) {
     await supabase.auth.signOut();
-    return { error: GENERIC_LOGIN_ERROR };
+    return passwordState(GENERIC_LOGIN_ERROR);
   }
 
   const nextPath = resolveSafeReturnPath(formData.get("next"));
@@ -92,10 +128,17 @@ export async function signInStorefrontAction(
   });
 
   if (mfa.status === "mfa_email_failed") {
-    return { error: mfa.error };
+    return passwordState(mfa.error);
   }
   if (mfa.status === "mfa_required") {
-    redirect("/auth/verify-otp/ensure");
+    // Stay on /login — swap password fields for OTP boxes (same as CMS).
+    return {
+      error: null,
+      step: "otp",
+      email: mfa.email,
+      setupRevealCode: mfa.setupRevealCode ?? null,
+      emailDelivered: mfa.emailDelivered,
+    };
   }
 
   revalidatePath("/", "layout");
@@ -217,7 +260,45 @@ export async function signOutStorefrontAction(): Promise<void> {
     data: { session },
   } = await supabase.auth.getSession();
   await clearMfaVerifiedState(session?.user.id, session?.access_token);
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "global" });
+  await clearMfaVerifiedState();
   revalidatePath("/", "layout");
   redirect("/");
+}
+
+/**
+ * Clears an incomplete MFA half-session (password OK, OTP not finished).
+ * Called from the login client on a real browser refresh so OTP UI does not stick.
+ */
+export async function clearStorefrontHalfSessionAction(): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user) {
+    await clearMfaVerifiedState();
+    return;
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("mfa_enabled, mfa_bypass")
+    .eq("id", session.user.id)
+    .maybeSingle();
+
+  const mfaEnabled = profile?.mfa_enabled ?? true;
+  const mfaBypass = profile?.mfa_bypass ?? false;
+  if (mfaBypass || mfaEnabled === false) {
+    return;
+  }
+
+  const verified = await isMfaVerifiedForSession(
+    session.user.id,
+    session.access_token,
+  );
+  if (verified) return;
+
+  await clearMfaVerifiedState(session.user.id, session.access_token);
+  await supabase.auth.signOut({ scope: "global" });
+  await clearMfaVerifiedState();
 }

@@ -76,7 +76,9 @@ export async function signInStaffAction(
     return { error: mfa.error };
   }
   if (mfa.status === "mfa_required") {
-    redirect("/auth/verify-otp/ensure");
+    // Bootstrap admin login still lands here; OTP is completed via email + /login CMS flow,
+    // or staff should use /cmsadmin which has inline OTP.
+    redirect("/cmsadmin");
   }
 
   revalidatePath("/admin/login");

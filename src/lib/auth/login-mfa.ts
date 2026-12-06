@@ -13,6 +13,7 @@ import {
   type MfaProfileFlags,
 } from "@/lib/auth/login-mfa-crypto";
 import { readSmtpEnvFallback } from "@/lib/cms/smtp";
+import { buildOtpVerifyUrl } from "@/lib/auth/otp-copy-token";
 import { buildLoginOtpEmailContent } from "@/lib/email/login-otp-content";
 import { sendViaPostmark, sendViaResend } from "@/lib/email/providers";
 import { sendEmail } from "@/lib/email/send-email";
@@ -338,6 +339,9 @@ export async function isMfaVerifiedForSession(
   }
   const expiresAt = memoryVerified.get(key);
   if (!expiresAt) return false;
+  // Cache Components: wall-clock reads must not run during prerender.
+  const { io } = await import("next/cache");
+  await io();
   if (expiresAt <= Date.now()) {
     memoryVerified.delete(key);
     return false;
@@ -381,10 +385,12 @@ export async function sendLoginOtpEmail(input: {
 > {
   const expiresMinutes = Math.floor(OTP_TTL_SECONDS / 60);
   const guest = input.fullName || "there";
+  const verifyUrl = buildOtpVerifyUrl(input.code, OTP_TTL_SECONDS);
   const { subject, html, text } = buildLoginOtpEmailContent({
     guestName: guest,
     otpCode: input.code,
     expiresMinutes,
+    verifyUrl,
   });
 
   // Prefer env credentials first so login OTP works even when CMS SMTP table
@@ -443,6 +449,7 @@ export async function sendLoginOtpEmail(input: {
       guest_name: guest,
       otp_code: input.code,
       expires_minutes: String(expiresMinutes),
+      verify_url: verifyUrl,
     },
   });
 

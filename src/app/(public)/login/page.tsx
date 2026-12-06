@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { StorefrontAuthPanel } from "@/components/auth/StorefrontAuthPanel";
 import { StorefrontLoginPageClient } from "@/components/auth/StorefrontLoginPageClient";
 import { CmsConfigMissing } from "@/components/cms/CmsConfigMissing";
+import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
 import { resolveSafeReturnPath } from "@/lib/auth/safe-return-path";
 import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
 import { createOptionalSupabaseServerClient } from "@/lib/supabase/server";
@@ -12,6 +13,8 @@ import "@/styles/pages/auth/auth.css";
 export const metadata: Metadata = {
   title: "Sign In",
 };
+
+export const instant = false;
 
 type LoginPageProps = {
   searchParams: Promise<{ next?: string }>;
@@ -32,7 +35,12 @@ async function StorefrontAuthGate({
 
   const user = await getVerifiedStorefrontUserContext(supabase);
   if (user) {
-    redirect(returnTo);
+    const mfa = await assertMfaSatisfied(supabase);
+    // Only bounce fully MFA-verified users away from login.
+    // Incomplete OTP half-sessions stay here so the client can show OTP.
+    if (mfa.ok) {
+      redirect(returnTo);
+    }
   }
 
   return <StorefrontAuthPanel returnTo={returnTo} />;

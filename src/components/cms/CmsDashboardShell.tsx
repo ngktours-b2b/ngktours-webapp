@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { BrandLogo } from "@/components/branding/BrandLogo";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition, type MouseEvent, type ReactNode } from "react";
@@ -200,7 +200,6 @@ export function CmsDashboardShell({
   const displayName = staff.fullName.trim() || staff.email;
   const initials = getInitials(staff.fullName, staff.email);
   const brandName = branding.brandName;
-  const cmsLogo = branding.logoCmsPath;
 
   const visibleUserSubmenu = USER_MANAGEMENT_SUBMENU.filter((item) =>
     hasAnyPermission(staff, item.requiredAnyPermissions),
@@ -228,14 +227,13 @@ export function CmsDashboardShell({
           className="flex items-center gap-2.5"
           onClick={(event) => navigateTo("/cmsadmin/dashboard", event)}
         >
-          <Image
-            src={cmsLogo}
-            alt={brandName}
-            width={96}
-            height={22}
-            className="h-5 w-auto max-h-5 max-w-[7.5rem] object-contain object-left"
+          <BrandLogo
+            branding={branding}
+            src={branding.logoCmsPath}
+            size={branding.logoCmsSize}
+            freeHeightPx={branding.logoCmsFreeHeightPx}
             priority
-            unoptimized
+            maxWidthPx={120}
           />
           <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-700">
             CMS

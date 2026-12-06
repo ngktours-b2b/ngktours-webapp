@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useTransition, type ReactNode } from "react";
+import { clearStorefrontHalfSessionAction } from "@/app/(public)/login/actions";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { BRAND_NAME } from "@/lib/brand";
 
@@ -12,6 +13,7 @@ type StorefrontLoginPageClientProps = {
 
 export function StorefrontLoginPageClient({ children }: StorefrontLoginPageClientProps) {
   const router = useRouter();
+  const [isClosing, startClose] = useTransition();
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -25,11 +27,11 @@ export function StorefrontLoginPageClient({ children }: StorefrontLoginPageClien
   }, []);
 
   const handleClose = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-      return;
-    }
-    router.push("/");
+    startClose(() => {
+      void clearStorefrontHalfSessionAction().then(() => {
+        router.push("/");
+      });
+    });
   };
 
   return (
@@ -39,7 +41,8 @@ export function StorefrontLoginPageClient({ children }: StorefrontLoginPageClien
           <button
             type="button"
             className="auth-page-close"
-            aria-label="Close"
+            aria-label="Cancel sign in and go to home"
+            disabled={isClosing}
             onClick={handleClose}
           >
             <MaterialIcon name="close" className="text-[22px]" />

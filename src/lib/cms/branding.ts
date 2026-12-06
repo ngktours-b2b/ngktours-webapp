@@ -6,12 +6,31 @@ import { cache } from "react";
 import { buildBrandSiteUrl, DEFAULT_BRANDING } from "@/lib/brand";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { BrandingSettings } from "@/types/branding";
+import {
+  isBrandingLogoSize,
+  type BrandingLogoSize,
+  type BrandingSettings,
+} from "@/types/branding";
 import type { Database } from "@/types/database.types";
 
 export const CMS_BRANDING_CACHE_TAG = "cms-branding";
 
 type BrandingRow = Database["public"]["Tables"]["cms_branding_settings"]["Row"];
+
+function parseLogoSize(
+  value: string | null | undefined,
+  fallback: BrandingLogoSize,
+): BrandingLogoSize {
+  if (value && isBrandingLogoSize(value)) return value;
+  return fallback;
+}
+
+function parseFreeHeight(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < 16 || rounded > 120) return null;
+  return rounded;
+}
 
 function mapBrandingRow(row: BrandingRow): BrandingSettings {
   return {
@@ -20,9 +39,17 @@ function mapBrandingRow(row: BrandingRow): BrandingSettings {
     brandDomain: row.brand_domain,
     siteUrl: buildBrandSiteUrl(row.brand_domain),
     logoHeaderPath: row.logo_header_path,
+    logoHeaderSize: parseLogoSize(row.logo_header_size, DEFAULT_BRANDING.logoHeaderSize),
+    logoHeaderFreeHeightPx: parseFreeHeight(row.logo_header_free_height_px),
     logoFooterPath: row.logo_footer_path,
+    logoFooterSize: parseLogoSize(row.logo_footer_size, DEFAULT_BRANDING.logoFooterSize),
+    logoFooterFreeHeightPx: parseFreeHeight(row.logo_footer_free_height_px),
     logoCmsPath: row.logo_cms_path,
+    logoCmsSize: parseLogoSize(row.logo_cms_size, DEFAULT_BRANDING.logoCmsSize),
+    logoCmsFreeHeightPx: parseFreeHeight(row.logo_cms_free_height_px),
     logoMarkPath: row.logo_mark_path,
+    logoMarkSize: parseLogoSize(row.logo_mark_size, DEFAULT_BRANDING.logoMarkSize),
+    logoMarkFreeHeightPx: parseFreeHeight(row.logo_mark_free_height_px),
     faviconPath: row.favicon_path,
     supportEmail: row.support_email,
     supportPhone: row.support_phone,
@@ -92,9 +119,9 @@ async function loadPublicBrandingSettings(): Promise<{
 
 const getCrossRequestBrandingSettings = unstable_cache(
   loadPublicBrandingSettings,
-  ["cms-branding-settings-v1"],
+  ["cms-branding-settings-v2"],
   {
-    revalidate: 120,
+    revalidate: 60,
     tags: [CMS_BRANDING_CACHE_TAG],
   },
 );

@@ -1,16 +1,39 @@
+import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
+import { io } from "next/cache";
 import { SiteShell } from "@/components/layout/SiteShell";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { StorefrontAuthServerSync } from "@/components/layout/StorefrontAuthServerSync";
 import { CartProvider } from "@/components/cart/CartProvider";
+import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
 import { StorefrontAuthProvider } from "@/lib/auth/storefront-auth-context";
 import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
 import { DEFAULT_BRANDING } from "@/lib/brand";
+import { brandingAssetUrl } from "@/lib/cms/branding-logo";
 import { loadBrandingSettings } from "@/lib/cms/branding";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
+
+export async function generateMetadata(): Promise<Metadata> {
+  await io();
+  const { branding } = await loadBrandingSettings();
+  const favicon = brandingAssetUrl(branding.faviconPath, branding.updatedAt);
+  const mark = brandingAssetUrl(branding.logoMarkPath, branding.updatedAt);
+  return {
+    title: {
+      default: branding.brandName,
+      template: `%s | ${branding.brandName}`,
+    },
+    description: branding.brandTagline,
+    icons: {
+      icon: favicon,
+      shortcut: favicon,
+      apple: mark,
+    },
+  };
+}
 
 async function loadInitialStorefrontUser(): Promise<VerifiedStorefrontUser | null> {
   if (!getOptionalSupabasePublicEnv()) {
@@ -19,6 +42,9 @@ async function loadInitialStorefrontUser(): Promise<VerifiedStorefrontUser | nul
 
   try {
     const supabase = await createSupabaseServerClient();
+    // Half-sessions (password OK, OTP pending) must not appear signed-in in the header.
+    const mfa = await assertMfaSatisfied(supabase);
+    if (!mfa.ok) return null;
     return await getVerifiedStorefrontUserContext(supabase);
   } catch {
     return null;
@@ -30,6 +56,9 @@ async function loadInitialStorefrontUser(): Promise<VerifiedStorefrontUser | nul
  * Suspense island so the page body `{children}` is never painted twice.
  */
 async function PublicHeader() {
+  // Exclude cookie/MFA wall-clock checks from the prerender shell (Cache Components).
+  await io();
+
   const [initialUser, brandingResult] = await Promise.all([
     loadInitialStorefrontUser(),
     loadBrandingSettings(),

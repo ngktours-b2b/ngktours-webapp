@@ -1,6 +1,6 @@
-import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BrandLogo } from "@/components/branding/BrandLogo";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import type { BrandingSettings } from "@/types/branding";
 
@@ -28,14 +28,13 @@ export function CmsAuthShell({ branding, children }: CmsAuthShellProps) {
 
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
           <div className="mb-8 lg:hidden">
-            <Image
+            <BrandLogo
+              branding={branding}
               src={branding.logoCmsPath}
-              alt={branding.brandName}
-              width={156}
-              height={36}
-              className="h-9 w-auto"
+              size={branding.logoCmsSize}
+              freeHeightPx={branding.logoCmsFreeHeightPx}
               priority
-              unoptimized
+              maxWidthPx={180}
             />
           </div>
 
@@ -62,15 +61,16 @@ export function CmsAuthShell({ branding, children }: CmsAuthShellProps) {
         </svg>
 
         <div className="relative z-10 flex max-w-sm flex-col items-center px-8 text-center">
-          <Image
-            src={branding.logoFooterPath}
-            alt={branding.brandName}
-            width={220}
-            height={50}
-            className="mb-6 h-12 w-auto"
-            priority
-            unoptimized
-          />
+          <div className="mb-6">
+            <BrandLogo
+              branding={branding}
+              src={branding.logoFooterPath}
+              size={branding.logoFooterSize}
+              freeHeightPx={branding.logoFooterFreeHeightPx}
+              priority
+              maxWidthPx={240}
+            />
+          </div>
           <h2 className="mb-2 text-lg font-semibold text-white">
             B2B Travel Platform &amp; CMS
           </h2>

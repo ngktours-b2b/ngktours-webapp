@@ -1,11 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { signOutStorefrontAction } from "@/app/(public)/login/actions";
 import { currencies, languages, productLinks } from "@/data/mock/nav";
+import { BrandLogo } from "@/components/branding/BrandLogo";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { useCart } from "@/components/cart/CartProvider";
 import { useStorefrontAuth } from "@/lib/auth/storefront-auth-context";
@@ -18,7 +18,14 @@ import type { BrandingSettings } from "@/types/branding";
 import { useSiteChrome } from "./site-chrome-context";
 
 type SiteHeaderProps = {
-  branding?: Pick<BrandingSettings, "brandName" | "logoHeaderPath">;
+  branding?: Pick<
+    BrandingSettings,
+    | "brandName"
+    | "logoHeaderPath"
+    | "logoHeaderSize"
+    | "logoHeaderFreeHeightPx"
+    | "updatedAt"
+  >;
   onFindBooking?: () => void;
   /** Opens the mobile auth popup instead of navigating to /login. */
   onMobileSignIn?: () => void;
@@ -83,7 +90,6 @@ export function SiteHeader({
   const { user } = useStorefrontAuth();
   const signedIn = Boolean(user);
   const brandName = branding.brandName;
-  const brandLogo = branding.logoHeaderPath;
   const accountLabel = user?.fullName.trim() || user?.email || "Account";
   const dashboardHref = user ? getStorefrontDashboardPath(user.accountType) : "/dashboard";
   const dashboardLabel = user ? getStorefrontDashboardLabel(user.accountType) : "Dashboard";
@@ -191,13 +197,13 @@ export function SiteHeader({
       <div className="hd-inner">
         <div className="hd-side">
           <Link href="/" className="hd-logo" aria-label={brandName}>
-            <Image
-              src={brandLogo}
-              alt={brandName}
-              width={160}
-              height={40}
+            <BrandLogo
+              branding={branding}
+              src={branding.logoHeaderPath}
+              size={branding.logoHeaderSize}
+              freeHeightPx={branding.logoHeaderFreeHeightPx}
               priority
-              unoptimized
+              maxWidthPx={176}
             />
           </Link>
         </div>

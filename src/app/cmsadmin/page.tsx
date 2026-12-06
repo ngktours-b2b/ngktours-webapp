@@ -5,10 +5,6 @@ import { CmsAuthShell } from "@/components/cms/CmsAuthShell";
 import { CmsConfigMissing } from "@/components/cms/CmsConfigMissing";
 import { CmsLoginForm } from "@/components/cms/CmsLoginForm";
 import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
-import {
-  loadLoginOtpChallenge,
-  readMfaChallengeCookie,
-} from "@/lib/auth/login-mfa";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { DEFAULT_BRANDING } from "@/lib/brand";
 import { loadBrandingSettings } from "@/lib/cms/branding";
@@ -31,34 +27,12 @@ async function CmsLoginGate({ brandName }: { brandName: string }) {
 
   if (staffContext) {
     const mfa = await assertMfaSatisfied(supabase);
-    if (mfa.ok === false && mfa.reason === "mfa_required") {
-      const challengeId = await readMfaChallengeCookie();
-      const challenge = challengeId
-        ? await loadLoginOtpChallenge(challengeId)
-        : null;
-      const setupRevealCode =
-        process.env.NODE_ENV !== "production" &&
-        challenge &&
-        !challenge.emailDelivered &&
-        challenge.setupRevealCode
-          ? challenge.setupRevealCode
-          : null;
-
-      if (!challenge) {
-        redirect("/auth/verify-otp/ensure");
-      }
-
-      return (
-        <CmsLoginForm
-          brandName={brandName}
-          initialStep="otp"
-          initialEmail={challenge.email || staffContext.email}
-          initialSetupRevealCode={setupRevealCode}
-          initialEmailDelivered={challenge.emailDelivered}
-        />
-      );
+    // Only send fully MFA-verified users to the dashboard.
+    // Incomplete OTP half-sessions stay on this page: the client shows OTP
+    // right after Sign In, and a browser refresh resets via client detection.
+    if (mfa.ok) {
+      redirect("/cmsadmin/dashboard");
     }
-    redirect("/cmsadmin/dashboard");
   }
 
   return <CmsLoginForm brandName={brandName} />;

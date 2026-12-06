@@ -1,5 +1,5 @@
-import Image from "next/image";
 import Link from "next/link";
+import { BrandLogo } from "@/components/branding/BrandLogo";
 import { footerMenus } from "@/data/mock/nav";
 import { DEFAULT_BRANDING } from "@/lib/brand";
 import type { BrandingSettings } from "@/types/branding";
@@ -34,12 +34,12 @@ export function SiteFooter({ branding = DEFAULT_BRANDING }: SiteFooterProps) {
         <div className="ft-top">
           <div className="ft-brand">
             <Link href="/" aria-label={branding.brandName}>
-              <Image
+              <BrandLogo
+                branding={branding}
                 src={branding.logoFooterPath}
-                alt={branding.brandName}
-                width={160}
-                height={40}
-                unoptimized
+                size={branding.logoFooterSize}
+                freeHeightPx={branding.logoFooterFreeHeightPx}
+                maxWidthPx={200}
               />
             </Link>
             <p className="ft-tagline">{branding.brandTagline}</p>

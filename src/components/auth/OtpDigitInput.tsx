@@ -24,6 +24,17 @@ function onlyDigits(raw: string): string {
   return raw.replace(/\D/g, "").slice(0, DIGIT_COUNT);
 }
 
+function readClipboardText(event: ClipboardEvent): string {
+  const data = event.clipboardData;
+  if (!data) return "";
+  return (
+    data.getData("text/plain") ||
+    data.getData("text") ||
+    data.getData("Text") ||
+    ""
+  );
+}
+
 export function OtpDigitInput({
   idPrefix = "otp",
   value,
@@ -42,7 +53,7 @@ export function OtpDigitInput({
     inputsRef.current[firstEmpty]?.focus();
   }, [autoFocus, disabled, value.length]);
 
-  // Keep completedRef in sync when the parent sets value (e.g. setup reveal code).
+  // Parent-driven value (setup reveal) should also auto-complete once.
   useEffect(() => {
     if (value.length === DIGIT_COUNT && completedRef.current !== value) {
       completedRef.current = value;
@@ -66,43 +77,72 @@ export function OtpDigitInput({
     }
   }
 
-  function setDigitAt(index: number, digit: string) {
-    const next = digits.slice();
-    next[index] = digit;
-    emitValue(next.join(""));
+  function applyPasteText(raw: string) {
+    const pasted = onlyDigits(raw);
+    if (!pasted) return false;
+    emitValue(pasted);
+    const focusAt = Math.min(Math.max(pasted.length - 1, 0), DIGIT_COUNT - 1);
+    queueMicrotask(() => {
+      inputsRef.current[focusAt]?.focus();
+      inputsRef.current[focusAt]?.select();
+    });
+    return true;
   }
 
   function handleChange(index: number, event: FormEvent<HTMLInputElement>) {
     const raw = onlyDigits(event.currentTarget.value);
     if (!raw) {
-      setDigitAt(index, "");
+      const next = value.split("");
+      next[index] = "";
+      emitValue(next.join(""));
       return;
     }
 
+    // Autofill / paste landed in onChange instead of onPaste
     if (raw.length > 1) {
-      // Mobile autofill / multi-char input into one box
-      const merged = onlyDigits(`${value.slice(0, index)}${raw}`);
-      emitValue(merged);
-      const focusAt = Math.min(merged.length, DIGIT_COUNT - 1);
-      inputsRef.current[focusAt]?.focus();
+      applyPasteText(raw);
       return;
     }
 
-    setDigitAt(index, raw);
+    const next = value.padEnd(DIGIT_COUNT, " ").split("").slice(0, DIGIT_COUNT);
+    next[index] = raw;
+    const merged = onlyDigits(next.join(""));
+    emitValue(merged);
     if (index < DIGIT_COUNT - 1) {
       inputsRef.current[index + 1]?.focus();
     }
   }
 
   function handleKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
+    const isPasteShortcut =
+      (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v";
+
+    if (isPasteShortcut) {
+      // Let the paste event run; also try async clipboard as a fallback for
+      // browsers that swallow paste on maxLength=1 inputs.
+      void navigator.clipboard
+        ?.readText?.()
+        .then((text) => {
+          if (text) applyPasteText(text);
+        })
+        .catch(() => {
+          // Permission denied — rely on the native paste event instead.
+        });
+      return;
+    }
+
     if (event.key === "Backspace") {
       event.preventDefault();
       if (digits[index]) {
-        setDigitAt(index, "");
+        const next = value.split("");
+        next[index] = "";
+        emitValue(onlyDigits(next.join("")));
         return;
       }
       if (index > 0) {
-        setDigitAt(index - 1, "");
+        const next = value.split("");
+        next[index - 1] = "";
+        emitValue(onlyDigits(next.join("")));
         inputsRef.current[index - 1]?.focus();
       }
       return;
@@ -120,13 +160,10 @@ export function OtpDigitInput({
     }
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+  function handlePaste(event: ClipboardEvent<HTMLElement>) {
     event.preventDefault();
-    const pasted = onlyDigits(event.clipboardData.getData("text"));
-    if (!pasted) return;
-    emitValue(pasted);
-    const focusAt = Math.min(pasted.length, DIGIT_COUNT - 1);
-    inputsRef.current[focusAt]?.focus();
+    event.stopPropagation();
+    applyPasteText(readClipboardText(event));
   }
 
   return (
@@ -134,6 +171,7 @@ export function OtpDigitInput({
       className="flex items-center justify-between gap-2 sm:gap-2.5"
       role="group"
       aria-label="One-time verification code"
+      onPaste={handlePaste}
     >
       {digits.map((digit, index) => (
         <input
@@ -145,14 +183,17 @@ export function OtpDigitInput({
           type="text"
           inputMode="numeric"
           autoComplete={index === 0 ? "one-time-code" : "off"}
+          enterKeyHint="done"
           pattern="\d*"
-          maxLength={DIGIT_COUNT}
+          // First box allows multi-digit paste/autofill; others stay single-digit.
+          maxLength={index === 0 ? DIGIT_COUNT : 1}
           value={digit}
           disabled={disabled}
           aria-label={`Digit ${index + 1} of ${DIGIT_COUNT}`}
           onChange={(event) => handleChange(index, event)}
           onKeyDown={(event) => handleKeyDown(index, event)}
           onPaste={handlePaste}
+          onFocus={(event) => event.currentTarget.select()}
           className="h-12 w-10 rounded-lg border border-slate-300 bg-white text-center text-lg font-semibold text-slate-900 shadow-xs transition focus:border-blue-600 focus:outline-none focus:ring-3 focus:ring-blue-600/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 sm:h-12 sm:w-11"
         />
       ))}

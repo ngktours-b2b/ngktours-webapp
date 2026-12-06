@@ -19,7 +19,9 @@ async function ProtectedCmsLayoutGate({ children }: { children: ReactNode }) {
   const supabase = await getCachedSupabaseServerClient();
   const mfa = await assertMfaSatisfied(supabase);
   if (mfa.ok === false && mfa.reason === "mfa_required") {
-    redirect("/auth/verify-otp/ensure");
+    // Incomplete MFA → back to login (password form). OTP is only shown
+    // immediately after Sign In in the client; a refresh resets to password.
+    redirect("/cmsadmin");
   }
 
   const [staff, brandingResult] = await Promise.all([

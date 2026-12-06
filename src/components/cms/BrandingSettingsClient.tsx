@@ -8,7 +8,12 @@ import {
 } from "@/app/cmsadmin/dashboard/content/branding/actions";
 import { MediaPicker } from "@/components/cms/MediaPicker";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
-import type { BrandingLogoSlot, BrandingSettings } from "@/types/branding";
+import { BRANDING_LOGO_SIZE_OPTIONS } from "@/lib/cms/branding-logo";
+import type {
+  BrandingLogoSize,
+  BrandingLogoSlot,
+  BrandingSettings,
+} from "@/types/branding";
 import type { MediaRole } from "@/types/media";
 
 type BrandingSettingsClientProps = {
@@ -19,43 +24,62 @@ type BrandingSettingsClientProps = {
 
 const INITIAL_STATE: BrandingMutationState = { ok: false, message: null, error: null };
 
+type LogoSizeField = "logo_header" | "logo_footer" | "logo_cms" | "logo_mark";
+
 type LogoFieldConfig = {
   slot: BrandingLogoSlot;
   label: string;
   help: string;
   previewClass: string;
+  sizeField?: LogoSizeField;
+  defaultSize: BrandingLogoSize;
+  defaultFreeHeight: number | null;
 };
 
 const LOGO_FIELDS: LogoFieldConfig[] = [
   {
     slot: "logo_header_path",
-    label: "Website header logo",
-    help: "Used in the public storefront header on light backgrounds.",
+    label: "Storefront header logo",
+    help: "Public website header (home, tours, cart, etc.). This is the main storefront logo.",
     previewClass: "bg-white",
+    sizeField: "logo_header",
+    defaultSize: "md",
+    defaultFreeHeight: null,
   },
   {
     slot: "logo_footer_path",
-    label: "Website footer logo",
-    help: "Used in the public storefront footer (prefer inverted/light artwork).",
+    label: "Storefront footer logo",
+    help: "Public website footer. Prefer inverted/light artwork for dark footer backgrounds.",
     previewClass: "bg-slate-900",
+    sizeField: "logo_footer",
+    defaultSize: "md",
+    defaultFreeHeight: null,
   },
   {
     slot: "logo_cms_path",
-    label: "CMS admin logo",
-    help: "Shown in the CMS sidebar and staff login screens.",
+    label: "CMS header / sidebar logo",
+    help: "CMS dashboard sidebar and staff login chrome.",
     previewClass: "bg-white",
+    sizeField: "logo_cms",
+    defaultSize: "md",
+    defaultFreeHeight: null,
   },
   {
     slot: "logo_mark_path",
-    label: "Brand mark",
-    help: "Compact mark for compact UI contexts and social previews.",
+    label: "Brand mark / compact icon",
+    help: "Compact square mark for compact UI and Apple touch icon fallbacks.",
     previewClass: "bg-slate-50",
+    sizeField: "logo_mark",
+    defaultSize: "sm",
+    defaultFreeHeight: null,
   },
   {
     slot: "favicon_path",
-    label: "Favicon / app icon source",
-    help: "Preferred square mark used as the browser/app icon source path.",
+    label: "Browser favicon / app icon",
+    help: "Browser tab icon for the storefront. Prefer a square PNG/SVG/ICO.",
     previewClass: "bg-slate-50",
+    defaultSize: "sm",
+    defaultFreeHeight: null,
   },
 ];
 
@@ -71,6 +95,36 @@ function pathForSlot(branding: BrandingSettings, slot: BrandingLogoSlot): string
       return branding.logoMarkPath;
     case "favicon_path":
       return branding.faviconPath;
+  }
+}
+
+function sizeForSlot(
+  branding: BrandingSettings,
+  sizeField: LogoSizeField | undefined,
+): { size: BrandingLogoSize; freeHeightPx: number | null } {
+  switch (sizeField) {
+    case "logo_header":
+      return {
+        size: branding.logoHeaderSize,
+        freeHeightPx: branding.logoHeaderFreeHeightPx,
+      };
+    case "logo_footer":
+      return {
+        size: branding.logoFooterSize,
+        freeHeightPx: branding.logoFooterFreeHeightPx,
+      };
+    case "logo_cms":
+      return {
+        size: branding.logoCmsSize,
+        freeHeightPx: branding.logoCmsFreeHeightPx,
+      };
+    case "logo_mark":
+      return {
+        size: branding.logoMarkSize,
+        freeHeightPx: branding.logoMarkFreeHeightPx,
+      };
+    default:
+      return { size: "md", freeHeightPx: null };
   }
 }
 
@@ -95,10 +149,17 @@ function LogoSlotEditor({
   canManage: boolean;
 }) {
   const currentPath = pathForSlot(branding, config.slot);
+  const initialSize = sizeForSlot(branding, config.sizeField);
   const [pathValue, setPathValue] = useState(currentPath);
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [resetChecked, setResetChecked] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [sizeValue, setSizeValue] = useState<BrandingLogoSize>(
+    initialSize.size || config.defaultSize,
+  );
+  const [freeHeight, setFreeHeight] = useState(
+    String(initialSize.freeHeightPx ?? config.defaultFreeHeight ?? 36),
+  );
   const previewUrl = localPreview ?? pathValue;
 
   return (
@@ -124,6 +185,58 @@ function LogoSlotEditor({
           </div>
 
           <input type="hidden" name={config.slot} value={pathValue} />
+
+          {config.sizeField ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor={`${config.sizeField}_size`}
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Display size
+                </label>
+                <select
+                  id={`${config.sizeField}_size`}
+                  name={`${config.sizeField}_size`}
+                  value={sizeValue}
+                  disabled={!canManage}
+                  onChange={(event) =>
+                    setSizeValue(event.target.value as BrandingLogoSize)
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 shadow-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
+                >
+                  {BRANDING_LOGO_SIZE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label} ({option.hint})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {sizeValue === "free" ? (
+                <div>
+                  <label
+                    htmlFor={`${config.sizeField}_free_height_px`}
+                    className="mb-1 block text-xs font-medium text-slate-700"
+                  >
+                    Free height (px)
+                  </label>
+                  <input
+                    id={`${config.sizeField}_free_height_px`}
+                    name={`${config.sizeField}_free_height_px`}
+                    type="number"
+                    min={16}
+                    max={120}
+                    value={freeHeight}
+                    disabled={!canManage}
+                    onChange={(event) => setFreeHeight(event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 shadow-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
+                  />
+                </div>
+              ) : (
+                <input type="hidden" name={`${config.sizeField}_free_height_px`} value="" />
+              )}
+            </div>
+          ) : null}
 
           <div>
             <label
@@ -331,8 +444,9 @@ export function BrandingSettingsClient({
           <div>
             <h2 className="text-base font-semibold text-slate-900">Logos & icons</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Upload PNG, JPG, WEBP, SVG, or ICO files up to 2 MB. Leave the upload empty to keep the
-              current asset.
+              Separate assets for storefront header/footer, CMS chrome, mark, and favicon. Choose
+              Small / Medium / Large / Free size per logo. Upload PNG, JPG, WEBP, SVG, or ICO up to
+              2 MB — or pick from the media gallery.
             </p>
           </div>
           <div className="space-y-4">

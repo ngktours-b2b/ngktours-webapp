@@ -11,6 +11,7 @@
 }
 
 .auth-page-intro {
+  position: relative;
   margin-bottom: 2rem;
   text-align: center;
 }
@@ -45,11 +46,57 @@
 }
 
 .auth-page-card {
+  position: relative;
   border: 1px solid #e2e8f0;
   border-radius: 1rem;
   background: #fff;
   padding: 1.5rem;
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  overflow: visible;
+}
+
+.auth-form-shell {
+  position: relative;
+}
+
+/* Half outside the top-right form/card corner (signin + OTP). */
+.auth-form-close {
+  position: absolute;
+  top: -1.5rem;
+  right: -1.5rem;
+  z-index: 6;
+  display: inline-flex;
+  height: 1.375rem;
+  width: 1.375rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.12);
+  cursor: pointer;
+  transform: translate(50%, -50%);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.auth-form-close:hover {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.auth-form-close:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Beat global `.material-symbols-outlined { font-size: 24px }` so the X scales with the control. */
+.auth-form-close .material-symbols-outlined {
+  font-size: 12px;
+  width: 12px;
+  height: 12px;
+  line-height: 1;
 }
 
 .auth-page-footnote {
@@ -62,6 +109,7 @@
   color: #64748b;
 }
 
+/* Page-chrome close is unused — cancel lives inside the sign-in / OTP form card. */
 .auth-page-close {
   display: none;
 }
@@ -161,11 +209,18 @@
 }
 
 .auth-modal-body {
+  position: relative;
   flex: 1 1 auto;
   overflow-y: auto;
+  overflow-x: visible;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+.auth-modal-body .auth-form-close {
+  top: -1rem;
+  right: -1rem;
 }
 
 .auth-modal-footnote {
@@ -191,6 +246,11 @@
     padding: 2rem;
   }
 
+  .auth-form-close {
+    top: -2rem;
+    right: -2rem;
+  }
+
   /* Keep the in-app auth modal as a bottom sheet on phones;
      center it as a card from tablet width and up. */
   .auth-modal-shell {
@@ -201,6 +261,7 @@
   .auth-modal-panel {
     max-width: 28rem;
     max-height: min(90dvh, 44rem);
+    overflow: visible;
     border-radius: 1.25rem;
     box-shadow: 0 20px 50px rgb(15 23 42 / 0.25);
   }
@@ -212,18 +273,20 @@
   }
 
   .auth-modal-body {
+    overflow: visible;
     padding-bottom: 1.5rem;
+  }
+
+  .auth-modal-body .auth-form-close {
+    top: -1.5rem;
+    right: -1.5rem;
   }
 }
 
 @media (min-width: 768px) {
-  .auth-page.is-route .auth-page-close {
-    display: none;
-  }
-
   .auth-page.is-route .auth-page-scroll {
     overflow: visible;
-    padding: 0;
+    padding: 0.75rem 0.75rem 0 0;
   }
 }
 
@@ -265,7 +328,7 @@
     position: relative;
     flex-shrink: 0;
     margin: 0;
-    padding: 1rem 3.5rem 0.85rem 1rem;
+    padding: 1rem 1rem 0.85rem;
     text-align: left;
     border-bottom: 1px solid #e2e8f0;
   }
@@ -278,28 +341,12 @@
     font-size: 0.8125rem;
   }
 
-  .auth-page.is-route .auth-page-close {
-    position: absolute;
-    top: 0.85rem;
-    right: 0.85rem;
-    z-index: 2;
-    display: inline-flex;
-    height: 2.5rem;
-    width: 2.5rem;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid #e2e8f0;
-    border-radius: 999px;
-    background: #fff;
-    color: #475569;
-  }
-
   .auth-page.is-route .auth-page-scroll {
     flex: 1 1 auto;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    padding: 1.25rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
   }
 
   .auth-page.is-route .auth-page-card {
@@ -307,6 +354,12 @@
     border-radius: 0;
     padding: 0;
     box-shadow: none;
+  }
+
+  /* On the mobile sheet, sit on the content corner (no card border). */
+  .auth-page.is-route .auth-form-close {
+    top: 0;
+    right: 0;
   }
 
   .auth-page.is-route .auth-page-footnote {

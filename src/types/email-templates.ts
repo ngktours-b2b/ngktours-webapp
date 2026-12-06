@@ -76,32 +76,32 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
       { key: "otp_code", label: "OTP code", sample: "482193" },
       { key: "expires_minutes", label: "Expiry minutes", sample: "10" },
+      {
+        key: "verify_url",
+        label: "Copy page URL",
+        sample: "https://ngktours.com/verify-code?t=example",
+      },
     ],
-    defaultSubject: "Your NGK Tours verification code: {{otp_code}}",
-    defaultHtml: wrapEmailHtml(
-      "Verification code",
-      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{guest_name}},</p>
-       <p style="margin:0 0 20px;font-size:15px;line-height:1.6;">Use this one-time code to finish signing in to the CMS:</p>
-       <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 12px;">
-         <tr>
-           <td align="center" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:18px 28px;">
-             <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#1d4ed8;">Your code</p>
-             <p style="margin:0;font-size:36px;line-height:1.2;letter-spacing:0.28em;font-weight:700;color:#0b3a6e;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;-webkit-user-select:all;user-select:all;">{{otp_code}}</p>
-           </td>
-         </tr>
-       </table>
-       <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 20px;">
-         <tr>
-           <td align="center" style="background:#2563eb;border-radius:10px;">
-             <a href="#copy-otp-code" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:0.02em;-webkit-user-select:all;user-select:all;">Copy code · {{otp_code}}</a>
-           </td>
-         </tr>
-       </table>
-       <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#475569;text-align:center;">Tap <strong>Copy code</strong> (or select the digits above), then paste on the sign-in screen.</p>
-       <p style="margin:0;font-size:14px;line-height:1.6;color:#64748b;">This code expires in {{expires_minutes}} minutes. If you did not request it, you can ignore this email.</p>`,
-    ),
+    defaultSubject: "Your NGK Tours sign-in code",
+    defaultHtml: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your NGK Tours sign-in code</title>
+</head>
+<body style="margin:0;padding:0;background:#ffffff;">
+  <div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1f1f1f;max-width:560px;padding:24px;">
+    <p style="margin:0 0 16px;">Hi {{guest_name}},</p>
+    <p style="margin:0 0 8px;">Your NGK Tours verification code is:</p>
+    <p style="margin:12px 0 20px;font-size:28px;font-weight:700;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">{{otp_code}}</p>
+    <p style="margin:0 0 20px;color:#4b5563;font-size:14px;">This code expires in {{expires_minutes}} minutes and can be used once. If you did not request it, you can safely ignore this email.</p>
+    <p style="margin:0;font-size:13px;color:#6b7280;">Having trouble copying? <a href="{{verify_url}}" style="color:#2563eb;font-weight:700;text-decoration:underline;">Open copy page</a></p>
+  </div>
+</body>
+</html>`,
     defaultText:
-      "Hi {{guest_name}},\n\nYour NGK Tours verification code is {{otp_code}}.\n\nCopy this code and paste it on the sign-in screen.\nIt expires in {{expires_minutes}} minutes.\n\nIf you did not request this, ignore this email.",
+      "NGK Tours\n\nHi {{guest_name}},\n\nYour NGK Tours verification code is:\n\n{{otp_code}}\n\nThis code expires in {{expires_minutes}} minutes and can be used once.\nIf you did not request it, you can safely ignore this email.\n\nHaving trouble copying? {{verify_url}}\n",
   },
   {
     category: "otp_security",

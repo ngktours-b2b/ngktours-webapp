@@ -3379,6 +3379,30 @@ CREATE TABLE IF NOT EXISTS public.cms_branding_settings (
   favicon_path text NOT NULL DEFAULT '/brand/mark.svg'
     CONSTRAINT cms_branding_settings_favicon_chk
       CHECK (char_length(btrim(favicon_path)) BETWEEN 1 AND 500),
+  logo_header_size text NOT NULL DEFAULT 'md'
+    CONSTRAINT cms_branding_settings_logo_header_size_chk
+      CHECK (logo_header_size IN ('sm', 'md', 'lg', 'free')),
+  logo_header_free_height_px integer NULL
+    CONSTRAINT cms_branding_settings_logo_header_free_height_chk
+      CHECK (logo_header_free_height_px IS NULL OR logo_header_free_height_px BETWEEN 16 AND 120),
+  logo_footer_size text NOT NULL DEFAULT 'md'
+    CONSTRAINT cms_branding_settings_logo_footer_size_chk
+      CHECK (logo_footer_size IN ('sm', 'md', 'lg', 'free')),
+  logo_footer_free_height_px integer NULL
+    CONSTRAINT cms_branding_settings_logo_footer_free_height_chk
+      CHECK (logo_footer_free_height_px IS NULL OR logo_footer_free_height_px BETWEEN 16 AND 120),
+  logo_cms_size text NOT NULL DEFAULT 'md'
+    CONSTRAINT cms_branding_settings_logo_cms_size_chk
+      CHECK (logo_cms_size IN ('sm', 'md', 'lg', 'free')),
+  logo_cms_free_height_px integer NULL
+    CONSTRAINT cms_branding_settings_logo_cms_free_height_chk
+      CHECK (logo_cms_free_height_px IS NULL OR logo_cms_free_height_px BETWEEN 16 AND 120),
+  logo_mark_size text NOT NULL DEFAULT 'sm'
+    CONSTRAINT cms_branding_settings_logo_mark_size_chk
+      CHECK (logo_mark_size IN ('sm', 'md', 'lg', 'free')),
+  logo_mark_free_height_px integer NULL
+    CONSTRAINT cms_branding_settings_logo_mark_free_height_chk
+      CHECK (logo_mark_free_height_px IS NULL OR logo_mark_free_height_px BETWEEN 16 AND 120),
   support_email text NOT NULL DEFAULT 'email@agency.com'
     CONSTRAINT cms_branding_settings_support_email_chk
       CHECK (char_length(btrim(support_email)) BETWEEN 3 AND 254),
@@ -3421,6 +3445,24 @@ INSERT INTO public.cms_branding_settings (id)
 VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
+-- Idempotent logo display-size columns for databases created before this revision.
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_size text NOT NULL DEFAULT 'md';
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_free_height_px integer NULL;
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_footer_size text NOT NULL DEFAULT 'md';
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_footer_free_height_px integer NULL;
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_cms_size text NOT NULL DEFAULT 'md';
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_cms_free_height_px integer NULL;
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_mark_size text NOT NULL DEFAULT 'sm';
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_mark_free_height_px integer NULL;
+
 -- ============================================================================
 -- 3. Grants & RLS
 -- ============================================================================
@@ -3457,6 +3499,10 @@ CREATE POLICY cms_branding_settings_update_managers
 -- 4. Atomic update RPC with audit trail
 -- ============================================================================
 
+DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
+  text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text
+);
+
 CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
   p_brand_name text,
   p_brand_tagline text,
@@ -3466,6 +3512,14 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
   p_logo_cms_path text,
   p_logo_mark_path text,
   p_favicon_path text,
+  p_logo_header_size text,
+  p_logo_header_free_height_px integer,
+  p_logo_footer_size text,
+  p_logo_footer_free_height_px integer,
+  p_logo_cms_size text,
+  p_logo_cms_free_height_px integer,
+  p_logo_mark_size text,
+  p_logo_mark_free_height_px integer,
   p_support_email text,
   p_support_phone text,
   p_support_address text,
@@ -3512,6 +3566,14 @@ BEGIN
          logo_cms_path = btrim(p_logo_cms_path),
          logo_mark_path = btrim(p_logo_mark_path),
          favicon_path = btrim(p_favicon_path),
+         logo_header_size = lower(btrim(p_logo_header_size)),
+         logo_header_free_height_px = p_logo_header_free_height_px,
+         logo_footer_size = lower(btrim(p_logo_footer_size)),
+         logo_footer_free_height_px = p_logo_footer_free_height_px,
+         logo_cms_size = lower(btrim(p_logo_cms_size)),
+         logo_cms_free_height_px = p_logo_cms_free_height_px,
+         logo_mark_size = lower(btrim(p_logo_mark_size)),
+         logo_mark_free_height_px = p_logo_mark_free_height_px,
          support_email = lower(btrim(p_support_email)),
          support_phone = btrim(p_support_phone),
          support_address = btrim(p_support_address),
@@ -3550,10 +3612,10 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) TO authenticated;
 
 -- ============================================================================

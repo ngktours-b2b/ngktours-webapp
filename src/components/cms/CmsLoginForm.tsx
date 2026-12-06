@@ -9,6 +9,7 @@ import {
   useTransition,
 } from "react";
 import {
+  clearCmsHalfSessionAction,
   signInCmsAction,
   type CmsLoginActionState,
 } from "@/app/cmsadmin/actions";
@@ -32,29 +33,17 @@ const OTP_INITIAL: VerifyOtpActionState = { error: null, message: null };
 
 export type CmsLoginFormProps = {
   brandName: string;
-  /** When the user already has a pending MFA challenge (dashboard bounce). */
-  initialStep?: "password" | "otp";
-  initialEmail?: string | null;
-  initialSetupRevealCode?: string | null;
-  initialEmailDelivered?: boolean;
 };
 
-export function CmsLoginForm({
-  brandName,
-  initialStep = "password",
-  initialEmail = null,
-  initialSetupRevealCode = null,
-  initialEmailDelivered = true,
-}: CmsLoginFormProps) {
+type CmsLoginFormInnerProps = {
+  brandName: string;
+  onResetToPassword: () => void;
+};
+
+function CmsLoginFormInner({ brandName, onResetToPassword }: CmsLoginFormInnerProps) {
   const [loginState, loginAction, isLoginPending] = useActionState(
     signInCmsAction,
-    {
-      ...LOGIN_INITIAL,
-      step: initialStep,
-      email: initialEmail,
-      setupRevealCode: initialSetupRevealCode,
-      emailDelivered: initialEmailDelivered,
-    },
+    LOGIN_INITIAL,
   );
   const [otpState, otpAction, isOtpPending] = useActionState(
     verifyLoginOtpAction,
@@ -65,20 +54,16 @@ export function CmsLoginForm({
     OTP_INITIAL,
   );
   const [showPassword, setShowPassword] = useState(false);
-  const [otpValue, setOtpValue] = useState(initialSetupRevealCode ?? "");
+  const [otpValue, setOtpValue] = useState("");
+  const [isNavigating, startNavigate] = useTransition();
   const [isAutoSubmitting, startAutoSubmit] = useTransition();
   const autoSubmittedFor = useRef<string | null>(null);
 
-  const step = loginState.step === "otp" || initialStep === "otp" ? "otp" : "password";
-  const emailHint = loginState.email ?? initialEmail;
-  const setupCode =
-    loginState.step === "otp"
-      ? loginState.setupRevealCode
-      : initialSetupRevealCode;
+  const step = loginState.step === "otp" ? "otp" : "password";
+  const emailHint = loginState.email;
+  const setupCode = loginState.step === "otp" ? loginState.setupRevealCode : null;
   const emailDelivered =
-    loginState.step === "otp"
-      ? loginState.emailDelivered
-      : initialEmailDelivered;
+    loginState.step === "otp" ? loginState.emailDelivered : true;
 
   useEffect(() => {
     if (setupCode && otpValue.length === 0) {
@@ -92,8 +77,6 @@ export function CmsLoginForm({
       if (normalized.length !== 6 || autoSubmittedFor.current === normalized) return;
       autoSubmittedFor.current = normalized;
       setOtpValue(normalized);
-      // Pass the code directly — do not rely on a controlled hidden input +
-      // requestSubmit(), which can race and send a stale/empty value.
       const formData = new FormData();
       formData.set("otpCode", normalized);
       startAutoSubmit(() => {
@@ -103,13 +86,46 @@ export function CmsLoginForm({
     [otpAction, startAutoSubmit],
   );
 
+  useEffect(() => {
+    if (step !== "otp") return;
+    try {
+      const pending = sessionStorage.getItem("ngk_pending_otp")?.replace(/\D/g, "") ?? "";
+      if (/^\d{6}$/.test(pending)) {
+        sessionStorage.removeItem("ngk_pending_otp");
+        submitOtp(pending);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [step, submitOtp]);
+
+  const handleBackToLogin = useCallback(() => {
+    startNavigate(() => {
+      void clearCmsHalfSessionAction().then(() => {
+        onResetToPassword();
+      });
+    });
+  }, [onResetToPassword, startNavigate]);
+
   const otpError = otpState.error ?? resendState.error ?? null;
   const otpMessage = otpState.message ?? resendState.message ?? null;
-  const busy = isOtpPending || isAutoSubmitting || isResending;
+  const busy = isOtpPending || isAutoSubmitting || isResending || isNavigating;
 
   if (step === "otp") {
     return (
       <div className="space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleBackToLogin}
+            disabled={busy}
+            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-3 focus:ring-blue-600/15 disabled:opacity-60"
+          >
+            <MaterialIcon name="arrow_back" className="text-[18px]" />
+            Back to sign in
+          </button>
+        </div>
+
         <div className="space-y-3">
           <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-700">
             CMS Administration
@@ -292,5 +308,40 @@ export function CmsLoginForm({
         )}
       </button>
     </form>
+  );
+}
+
+/**
+ * Outer shell remounts the form whenever we need a clean password step.
+ * useActionState keeps step:"otp" until remount — Back / reopen must bump the key.
+ */
+export function CmsLoginForm({ brandName }: CmsLoginFormProps) {
+  const [formKey, setFormKey] = useState(0);
+
+  const resetToPassword = useCallback(() => {
+    setFormKey((key) => key + 1);
+  }, []);
+
+  useEffect(() => {
+    const startFresh = () => {
+      void clearCmsHalfSessionAction();
+      resetToPassword();
+    };
+
+    startFresh();
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) startFresh();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [resetToPassword]);
+
+  return (
+    <CmsLoginFormInner
+      key={formKey}
+      brandName={brandName}
+      onResetToPassword={resetToPassword}
+    />
   );
 }

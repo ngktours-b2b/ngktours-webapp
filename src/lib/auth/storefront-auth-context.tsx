@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { getStorefrontSessionUserAction } from "@/app/(public)/login/actions";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
@@ -41,51 +42,9 @@ export function StorefrontAuthProvider({
         setUser(null);
         return;
       }
-      const supabase = createSupabaseBrowserClient();
-      const {
-        data: { user: authUser },
-      } = await supabase.auth.getUser();
-
-      if (!authUser) {
-        setUser(null);
-        return;
-      }
-
-      const { data, error } = await supabase.rpc("get_storefront_auth_context");
-      if (error || data == null || typeof data !== "object" || Array.isArray(data)) {
-        setUser(null);
-        return;
-      }
-
-      const raw = data as Record<string, unknown>;
-      const roleSlugs = Array.isArray(raw.roleSlugs)
-        ? raw.roleSlugs.filter((v): v is string => typeof v === "string")
-        : [];
-      const permissions = Array.isArray(raw.permissions)
-        ? raw.permissions.filter((v): v is string => typeof v === "string")
-        : [];
-      const accountType = raw.accountType;
-
-      if (
-        typeof raw.userId !== "string" ||
-        typeof raw.email !== "string" ||
-        raw.status !== "active" ||
-        (accountType !== "staff" && accountType !== "agent") ||
-        roleSlugs.length === 0
-      ) {
-        setUser(null);
-        return;
-      }
-
-      setUser({
-        userId: raw.userId,
-        email: raw.email,
-        fullName: typeof raw.fullName === "string" ? raw.fullName : "",
-        status: "active",
-        accountType,
-        roleSlugs,
-        permissions,
-      });
+      // Server action enforces MFA — password-only half-sessions stay signed out.
+      const next = await getStorefrontSessionUserAction();
+      setUser(next);
     } catch {
       setUser(null);
     } finally {
@@ -109,6 +68,7 @@ export function StorefrontAuthProvider({
           setUser(null);
           return;
         }
+        // SIGNED_IN can fire after password and before OTP — refresh via MFA gate.
         if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
           void refresh();
         }

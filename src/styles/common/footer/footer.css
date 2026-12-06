@@ -18,8 +18,8 @@
 
 .ft-brand img {
   display:block;
-  height:36px;
-  width:auto
+  width:auto;
+  max-width:100%
 }
 
 .ft-brand img.is-inverted {

@@ -1,3 +1,6 @@
+/** Display size preset for branding logos. */
+export type BrandingLogoSize = "sm" | "md" | "lg" | "free";
+
 /** Resolved branding used by storefront + CMS chrome. */
 export type BrandingSettings = {
   brandName: string;
@@ -5,9 +8,17 @@ export type BrandingSettings = {
   brandDomain: string;
   siteUrl: string;
   logoHeaderPath: string;
+  logoHeaderSize: BrandingLogoSize;
+  logoHeaderFreeHeightPx: number | null;
   logoFooterPath: string;
+  logoFooterSize: BrandingLogoSize;
+  logoFooterFreeHeightPx: number | null;
   logoCmsPath: string;
+  logoCmsSize: BrandingLogoSize;
+  logoCmsFreeHeightPx: number | null;
   logoMarkPath: string;
+  logoMarkSize: BrandingLogoSize;
+  logoMarkFreeHeightPx: number | null;
   faviconPath: string;
   supportEmail: string;
   supportPhone: string;
@@ -36,4 +47,15 @@ export const BRANDING_LOGO_SLOTS: readonly BrandingLogoSlot[] = [
   "favicon_path",
 ] as const;
 
+export const BRANDING_LOGO_SIZES: readonly BrandingLogoSize[] = [
+  "sm",
+  "md",
+  "lg",
+  "free",
+] as const;
+
 export const CMS_BRANDING_STORAGE_BUCKET = "cms-branding";
+
+export function isBrandingLogoSize(value: string): value is BrandingLogoSize {
+  return (BRANDING_LOGO_SIZES as readonly string[]).includes(value);
+}

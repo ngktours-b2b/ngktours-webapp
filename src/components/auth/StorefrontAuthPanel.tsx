@@ -1,68 +1,142 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { clearStorefrontHalfSessionAction } from "@/app/(public)/login/actions";
 import { StorefrontLoginForm } from "@/components/auth/StorefrontLoginForm";
 import { StorefrontRegisterForm } from "@/components/auth/StorefrontRegisterForm";
+import { MaterialIcon } from "@/components/ui/MaterialIcon";
 
 type AuthTab = "login" | "register";
 
 type StorefrontAuthPanelProps = {
   /** Safe relative path to return to after successful auth. Defaults to "/". */
   returnTo?: string;
+  /** Optional cancel handler for OTP close (e.g. dismiss mobile modal). */
+  onCancel?: () => void;
 };
 
-export function StorefrontAuthPanel({ returnTo = "/" }: StorefrontAuthPanelProps) {
+export function StorefrontAuthPanel({
+  returnTo = "/",
+  onCancel,
+}: StorefrontAuthPanelProps) {
+  const router = useRouter();
   const [tab, setTab] = useState<AuthTab>("login");
+  const [loginStep, setLoginStep] = useState<"password" | "otp">("password");
+  const [loginFormKey, setLoginFormKey] = useState(0);
+  const [isClosing, startClose] = useTransition();
+
+  const onLoginStepChange = useCallback((step: "password" | "otp") => {
+    setLoginStep(step);
+  }, []);
+
+  const resetToPasswordLogin = useCallback(() => {
+    setLoginStep("password");
+    setTab("login");
+    setLoginFormKey((key) => key + 1);
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    startClose(() => {
+      void clearStorefrontHalfSessionAction().then(() => {
+        resetToPasswordLogin();
+        if (onCancel) {
+          onCancel();
+          return;
+        }
+        router.push("/");
+      });
+    });
+  }, [onCancel, resetToPasswordLogin, router, startClose]);
+
+  // Every time this panel opens, drop leftover OTP half-sessions and show password.
+  useEffect(() => {
+    const startFresh = () => {
+      void clearStorefrontHalfSessionAction();
+      resetToPasswordLogin();
+    };
+
+    startFresh();
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) startFresh();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [resetToPasswordLogin]);
+
+  const showTabs = loginStep === "password";
 
   return (
-    <div className="space-y-5">
-      <div
-        role="tablist"
-        aria-label="Authentication"
-        className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1"
+    <div className="auth-form-shell">
+      <button
+        type="button"
+        className="auth-form-close"
+        onClick={handleCancel}
+        disabled={isClosing}
+        aria-label="Cancel sign in and go to home"
       >
-        <button
-          type="button"
-          role="tab"
-          id="auth-tab-login"
-          aria-selected={tab === "login"}
-          aria-controls="auth-panel-login"
-          onClick={() => setTab("login")}
-          className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
-            tab === "login"
-              ? "bg-white text-slate-900 shadow-xs"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Sign In
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="auth-tab-register"
-          aria-selected={tab === "register"}
-          aria-controls="auth-panel-register"
-          onClick={() => setTab("register")}
-          className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
-            tab === "register"
-              ? "bg-white text-slate-900 shadow-xs"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Register
-        </button>
-      </div>
+        <MaterialIcon name="close" className="text-[14px]" />
+      </button>
 
-      <div
-        role="tabpanel"
-        id={tab === "login" ? "auth-panel-login" : "auth-panel-register"}
-        aria-labelledby={tab === "login" ? "auth-tab-login" : "auth-tab-register"}
-      >
-        {tab === "login" ? (
-          <StorefrontLoginForm returnTo={returnTo} />
-        ) : (
-          <StorefrontRegisterForm returnTo={returnTo} />
-        )}
+      <div className="space-y-5">
+        {showTabs ? (
+          <div
+            role="tablist"
+            aria-label="Authentication"
+            className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              id="auth-tab-login"
+              aria-selected={tab === "login"}
+              aria-controls="auth-panel-login"
+              onClick={() => setTab("login")}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+                tab === "login"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="auth-tab-register"
+              aria-selected={tab === "register"}
+              aria-controls="auth-panel-register"
+              onClick={() => setTab("register")}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+                tab === "register"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              Register
+            </button>
+          </div>
+        ) : null}
+
+        <div
+          role="tabpanel"
+          id={tab === "login" || loginStep === "otp" ? "auth-panel-login" : "auth-panel-register"}
+          aria-labelledby={
+            tab === "login" || loginStep === "otp" ? "auth-tab-login" : "auth-tab-register"
+          }
+        >
+          {tab === "login" || loginStep === "otp" ? (
+            <StorefrontLoginForm
+              key={loginFormKey}
+              returnTo={returnTo}
+              onStepChange={onLoginStepChange}
+              onResetToPassword={resetToPasswordLogin}
+            />
+          ) : (
+            <StorefrontRegisterForm returnTo={returnTo} />
+          )}
+        </div>
       </div>
     </div>
   );

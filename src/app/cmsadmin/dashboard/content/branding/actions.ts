@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { DEFAULT_BRANDING } from "@/lib/brand";
 import { CMS_BRANDING_CACHE_TAG } from "@/lib/cms/branding";
@@ -17,8 +17,42 @@ import {
 import {
   BRANDING_LOGO_SLOTS,
   CMS_BRANDING_STORAGE_BUCKET,
+  isBrandingLogoSize,
+  type BrandingLogoSize,
   type BrandingLogoSlot,
 } from "@/types/branding";
+
+type LogoSizeField =
+  | "logo_header"
+  | "logo_footer"
+  | "logo_cms"
+  | "logo_mark";
+
+function parseLogoSizeField(
+  formData: FormData,
+  field: LogoSizeField,
+): { ok: true; size: BrandingLogoSize; freeHeightPx: number | null } | { ok: false; error: string } {
+  const rawSize = formData.get(`${field}_size`);
+  const sizeValue = typeof rawSize === "string" ? rawSize.trim().toLowerCase() : "";
+  if (!isBrandingLogoSize(sizeValue)) {
+    return { ok: false, error: `${field.replaceAll("_", " ")} size must be sm, md, lg, or free.` };
+  }
+
+  if (sizeValue !== "free") {
+    return { ok: true, size: sizeValue, freeHeightPx: null };
+  }
+
+  const rawHeight = formData.get(`${field}_free_height_px`);
+  const heightText = typeof rawHeight === "string" ? rawHeight.trim() : "";
+  const height = Number.parseInt(heightText, 10);
+  if (!Number.isFinite(height) || height < 16 || height > 120) {
+    return {
+      ok: false,
+      error: `${field.replaceAll("_", " ")} free height must be between 16 and 120 pixels.`,
+    };
+  }
+  return { ok: true, size: sizeValue, freeHeightPx: height };
+}
 
 export type BrandingMutationState = {
   ok: boolean;
@@ -204,6 +238,15 @@ export async function updateBrandingSettingsAction(
     logoPaths[slot] = existingPath.data;
   }
 
+  const headerSize = parseLogoSizeField(formData, "logo_header");
+  if (!headerSize.ok) return { ok: false, message: null, error: headerSize.error };
+  const footerSize = parseLogoSizeField(formData, "logo_footer");
+  if (!footerSize.ok) return { ok: false, message: null, error: footerSize.error };
+  const cmsSize = parseLogoSizeField(formData, "logo_cms");
+  if (!cmsSize.ok) return { ok: false, message: null, error: cmsSize.error };
+  const markSize = parseLogoSizeField(formData, "logo_mark");
+  if (!markSize.ok) return { ok: false, message: null, error: markSize.error };
+
   const { error } = await supabase.rpc("admin_update_cms_branding", {
     p_brand_name: brandName.data,
     p_brand_tagline: brandTagline.data,
@@ -213,6 +256,14 @@ export async function updateBrandingSettingsAction(
     p_logo_cms_path: logoPaths.logo_cms_path,
     p_logo_mark_path: logoPaths.logo_mark_path,
     p_favicon_path: logoPaths.favicon_path,
+    p_logo_header_size: headerSize.size,
+    p_logo_header_free_height_px: headerSize.freeHeightPx,
+    p_logo_footer_size: footerSize.size,
+    p_logo_footer_free_height_px: footerSize.freeHeightPx,
+    p_logo_cms_size: cmsSize.size,
+    p_logo_cms_free_height_px: cmsSize.freeHeightPx,
+    p_logo_mark_size: markSize.size,
+    p_logo_mark_free_height_px: markSize.freeHeightPx,
     p_support_email: supportEmail.data,
     p_support_phone: supportPhone.data,
     p_support_address: supportAddress.data,
@@ -230,13 +281,16 @@ export async function updateBrandingSettingsAction(
       message: null,
       error: mapSafeAdminError(
         error,
-        "Unable to save branding settings. Confirm the branding section of database-ngk.sql is applied in Supabase.",
+        "Unable to save branding settings. Confirm the branding section of database-ngk.sql / database-ngk-patch.sql is applied in Supabase.",
       ),
     };
   }
 
+  // Expire cross-request branding cache for storefront + CMS chrome immediately.
   updateTag(CMS_BRANDING_CACHE_TAG);
-  revalidatePath("/");
+  revalidateTag(CMS_BRANDING_CACHE_TAG, { expire: 0 });
+  revalidatePath("/", "layout");
+  revalidatePath("/cmsadmin", "layout");
   revalidatePath("/cmsadmin/dashboard");
   revalidatePath("/cmsadmin/dashboard/content/branding");
 

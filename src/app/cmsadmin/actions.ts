@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { completePasswordLoginWithMfa } from "@/lib/auth/complete-password-login";
-import { clearMfaVerifiedState, requestClientIp } from "@/lib/auth/login-mfa";
+import {
+  clearMfaVerifiedState,
+  isMfaVerifiedForSession,
+  requestClientIp,
+} from "@/lib/auth/login-mfa";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { authRateLimitMessage, enforceRateLimit } from "@/lib/security/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -111,8 +115,50 @@ export async function signOutCmsAction(): Promise<void> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
+  // Clear MFA/challenge cookies first, then end the Supabase session so the
+  // login page does not treat a lingering session as "OTP required".
   await clearMfaVerifiedState(session?.user.id, session?.access_token);
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "global" });
+  await clearMfaVerifiedState();
   revalidatePath("/cmsadmin");
+  revalidatePath("/cmsadmin/dashboard");
   redirect("/cmsadmin");
+}
+
+/**
+ * Clears an incomplete MFA half-session (password OK, OTP not finished).
+ * Called from the login client on a real browser refresh so OTP UI does not stick.
+ */
+export async function clearCmsHalfSessionAction(): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user) {
+    await clearMfaVerifiedState();
+    return;
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("mfa_enabled, mfa_bypass")
+    .eq("id", session.user.id)
+    .maybeSingle();
+
+  const mfaEnabled = profile?.mfa_enabled ?? true;
+  const mfaBypass = profile?.mfa_bypass ?? false;
+  if (mfaBypass || mfaEnabled === false) {
+    return;
+  }
+
+  // Only clear when MFA is still outstanding (do not sign out fully verified users).
+  const verified = await isMfaVerifiedForSession(
+    session.user.id,
+    session.access_token,
+  );
+  if (verified) return;
+
+  await clearMfaVerifiedState(session.user.id, session.access_token);
+  await supabase.auth.signOut({ scope: "global" });
+  await clearMfaVerifiedState();
 }
