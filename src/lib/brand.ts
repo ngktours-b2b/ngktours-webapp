@@ -20,6 +20,7 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   logoHeaderPath: BRAND_LOGO,
   logoHeaderSize: "md",
   logoHeaderFreeHeightPx: null,
+  logoHeaderOverlayPath: BRAND_LOGO_INVERTED,
   logoFooterPath: BRAND_LOGO_INVERTED,
   logoFooterSize: "md",
   logoFooterFreeHeightPx: null,

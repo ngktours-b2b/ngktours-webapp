@@ -22,6 +22,7 @@ type SiteHeaderProps = {
     BrandingSettings,
     | "brandName"
     | "logoHeaderPath"
+    | "logoHeaderOverlayPath"
     | "logoHeaderSize"
     | "logoHeaderFreeHeightPx"
     | "updatedAt"
@@ -157,6 +158,12 @@ export function SiteHeader({
     .filter(Boolean)
     .join(" ");
 
+  /** Transparent hero header uses the overlay logo; solid/scrolled/open uses the BG logo. */
+  const useOverlayLogo = overlay && !scrolled && !mobile;
+  const headerLogoSrc = useOverlayLogo
+    ? branding.logoHeaderOverlayPath
+    : branding.logoHeaderPath;
+
   const signedInMenu = (
     <>
       <Link
@@ -199,7 +206,7 @@ export function SiteHeader({
           <Link href="/" className="hd-logo" aria-label={brandName}>
             <BrandLogo
               branding={branding}
-              src={branding.logoHeaderPath}
+              src={headerLogoSrc}
               size={branding.logoHeaderSize}
               freeHeightPx={branding.logoHeaderFreeHeightPx}
               priority

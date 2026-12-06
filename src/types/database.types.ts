@@ -67,6 +67,7 @@ export type Database = {
           logo_footer_path: string;
           logo_footer_size: string;
           logo_header_free_height_px: number | null;
+          logo_header_overlay_path: string;
           logo_header_path: string;
           logo_header_size: string;
           logo_mark_free_height_px: number | null;
@@ -98,6 +99,7 @@ export type Database = {
           logo_footer_path?: string;
           logo_footer_size?: string;
           logo_header_free_height_px?: number | null;
+          logo_header_overlay_path?: string;
           logo_header_path?: string;
           logo_header_size?: string;
           logo_mark_free_height_px?: number | null;
@@ -129,6 +131,7 @@ export type Database = {
           logo_footer_path?: string;
           logo_footer_size?: string;
           logo_header_free_height_px?: number | null;
+          logo_header_overlay_path?: string;
           logo_header_path?: string;
           logo_header_size?: string;
           logo_mark_free_height_px?: number | null;
@@ -721,6 +724,7 @@ export type Database = {
           p_logo_footer_path: string;
           p_logo_footer_size: string;
           p_logo_header_free_height_px: number | null;
+          p_logo_header_overlay_path: string;
           p_logo_header_path: string;
           p_logo_header_size: string;
           p_logo_mark_free_height_px: number | null;

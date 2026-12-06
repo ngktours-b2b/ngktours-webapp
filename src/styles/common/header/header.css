@@ -146,7 +146,7 @@
   color:inherit
 }
 
-/* Only invert built-in /brand/* SVGs. Custom CMS uploads keep their colors. */
+/* Built-in /brand/* SVGs invert on transparent overlay; CMS overlay logo is uploaded as-is. */
 .site-header.is-overlay:not(.is-scrolled):not(.is-open) .hd-logo img[data-default-logo="true"] {
   filter:brightness(0) invert(1)
 }

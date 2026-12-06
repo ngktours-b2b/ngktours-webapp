@@ -59,16 +59,30 @@ type LogoFieldConfig = {
   appearsOn: string[];
   previewClass: string;
   sizeField?: LogoSizeField;
+  /** When true, size is shared with another slot and controls are not rendered here. */
+  hideSizeControls?: boolean;
   defaultSize: BrandingLogoSize;
   defaultFreeHeight: number | null;
 };
 
 const LOGO_FIELDS: LogoFieldConfig[] = [
   {
+    slot: "logo_header_overlay_path",
+    label: "Header logo (transparent / overlay)",
+    help: "Shown on photo-hero pages before scroll (transparent header). Prefer a light / white logo. Uses the same display size as the solid header logo.",
+    appearsOn: ["Home, Tours & Transfers heroes", "Transparent header (before scroll)"],
+    previewClass: "bg-slate-900",
+    /** Preview uses shared header size; controls live on the solid header slot only. */
+    sizeField: "logo_header",
+    hideSizeControls: true,
+    defaultSize: "md",
+    defaultFreeHeight: null,
+  },
+  {
     slot: "logo_header_path",
-    label: "Storefront header logo",
-    help: "Main public website logo in the top navigation.",
-    appearsOn: ["Home & all storefront pages", "Header navigation"],
+    label: "Header logo (with background)",
+    help: "Shown after scroll and on solid white headers. Prefer a dark / full-color logo. Display size applies to both header logos.",
+    appearsOn: ["Scrolled header", "Solid white header pages"],
     previewClass: "bg-white",
     sizeField: "logo_header",
     defaultSize: "md",
@@ -119,6 +133,8 @@ function pathForSlot(branding: BrandingSettings, slot: BrandingLogoSlot): string
   switch (slot) {
     case "logo_header_path":
       return branding.logoHeaderPath;
+    case "logo_header_overlay_path":
+      return branding.logoHeaderOverlayPath;
     case "logo_footer_path":
       return branding.logoFooterPath;
     case "logo_cms_path":
@@ -175,6 +191,8 @@ function defaultPathForSlot(slot: BrandingLogoSlot): string {
   switch (slot) {
     case "logo_header_path":
       return DEFAULT_BRANDING.logoHeaderPath;
+    case "logo_header_overlay_path":
+      return DEFAULT_BRANDING.logoHeaderOverlayPath;
     case "logo_footer_path":
       return DEFAULT_BRANDING.logoFooterPath;
     case "logo_cms_path":
@@ -300,7 +318,7 @@ function LogoSlotEditor({
         <div className="min-w-0 flex-1 space-y-3">
           <input type="hidden" name={config.slot} value={pathValue} />
 
-          {config.sizeField ? (
+          {config.sizeField && !config.hideSizeControls ? (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label

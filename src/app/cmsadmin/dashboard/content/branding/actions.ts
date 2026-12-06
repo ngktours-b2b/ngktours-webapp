@@ -86,6 +86,7 @@ const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
 const DEFAULT_PATH_BY_SLOT: Record<BrandingLogoSlot, string> = {
   logo_header_path: DEFAULT_BRANDING.logoHeaderPath,
+  logo_header_overlay_path: DEFAULT_BRANDING.logoHeaderOverlayPath,
   logo_footer_path: DEFAULT_BRANDING.logoFooterPath,
   logo_cms_path: DEFAULT_BRANDING.logoCmsPath,
   logo_mark_path: DEFAULT_BRANDING.logoMarkPath,
@@ -93,7 +94,8 @@ const DEFAULT_PATH_BY_SLOT: Record<BrandingLogoSlot, string> = {
 };
 
 const SLOT_LABEL: Record<BrandingLogoSlot, string> = {
-  logo_header_path: "Storefront header logo",
+  logo_header_path: "Header logo (with background)",
+  logo_header_overlay_path: "Header logo (transparent / overlay)",
   logo_footer_path: "Storefront footer logo",
   logo_cms_path: "CMS header logo",
   logo_mark_path: "Brand mark",
@@ -102,6 +104,7 @@ const SLOT_LABEL: Record<BrandingLogoSlot, string> = {
 
 const SLOT_CONTENT_SLUG: Record<BrandingLogoSlot, string> = {
   logo_header_path: "logo-header",
+  logo_header_overlay_path: "logo-header-overlay",
   logo_footer_path: "logo-footer",
   logo_cms_path: "logo-cms",
   logo_mark_path: "logo-mark",
@@ -123,6 +126,8 @@ function pathForSlot(branding: BrandingSettings, slot: BrandingLogoSlot): string
   switch (slot) {
     case "logo_header_path":
       return branding.logoHeaderPath;
+    case "logo_header_overlay_path":
+      return branding.logoHeaderOverlayPath;
     case "logo_footer_path":
       return branding.logoFooterPath;
     case "logo_cms_path":
@@ -166,6 +171,7 @@ async function persistBrandingSettings(
     p_brand_tagline: branding.brandTagline,
     p_brand_domain: branding.brandDomain,
     p_logo_header_path: logoPaths.logo_header_path,
+    p_logo_header_overlay_path: logoPaths.logo_header_overlay_path,
     p_logo_footer_path: logoPaths.logo_footer_path,
     p_logo_cms_path: logoPaths.logo_cms_path,
     p_logo_mark_path: logoPaths.logo_mark_path,
@@ -408,6 +414,7 @@ export async function updateBrandingSettingsAction(
   const previous = await loadFreshBrandingSettings();
   const previousPaths: Record<BrandingLogoSlot, string> = {
     logo_header_path: previous.branding.logoHeaderPath,
+    logo_header_overlay_path: previous.branding.logoHeaderOverlayPath,
     logo_footer_path: previous.branding.logoFooterPath,
     logo_cms_path: previous.branding.logoCmsPath,
     logo_mark_path: previous.branding.logoMarkPath,
@@ -416,6 +423,7 @@ export async function updateBrandingSettingsAction(
 
   const logoPaths: Record<BrandingLogoSlot, string> = {
     logo_header_path: "",
+    logo_header_overlay_path: "",
     logo_footer_path: "",
     logo_cms_path: "",
     logo_mark_path: "",
@@ -475,6 +483,7 @@ export async function updateBrandingSettingsAction(
     logoHeaderPath: logoPaths.logo_header_path,
     logoHeaderSize: headerSize.size,
     logoHeaderFreeHeightPx: headerSize.freeHeightPx,
+    logoHeaderOverlayPath: logoPaths.logo_header_overlay_path,
     logoFooterPath: logoPaths.logo_footer_path,
     logoFooterSize: footerSize.size,
     logoFooterFreeHeightPx: footerSize.freeHeightPx,
@@ -553,6 +562,7 @@ export async function clearBrandingLogoSlotAction(
 
   const logoPaths: Record<BrandingLogoSlot, string> = {
     logo_header_path: branding.logoHeaderPath,
+    logo_header_overlay_path: branding.logoHeaderOverlayPath,
     logo_footer_path: branding.logoFooterPath,
     logo_cms_path: branding.logoCmsPath,
     logo_mark_path: branding.logoMarkPath,

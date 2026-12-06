@@ -1643,8 +1643,10 @@ CREATE TRIGGER audit_logs_prevent_mutation
 -- ============================================================================
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC, anon, authenticated, service_role;
-REVOKE USAGE ON SCHEMA public FROM PUBLIC, anon;
-GRANT USAGE ON SCHEMA public TO authenticated, service_role;
+-- anon needs SCHEMA USAGE so PostgREST can read public-read tables (e.g. cms_branding_settings).
+-- Table-level GRANTs / RLS still decide which rows/tables are visible.
+REVOKE USAGE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
 -- ============================================================================
 -- 2. Default Privileges for Future Objects Created by Migration Owner (postgres)
@@ -3367,6 +3369,9 @@ CREATE TABLE IF NOT EXISTS public.cms_branding_settings (
   logo_header_path text NOT NULL DEFAULT '/brand/logo.svg'
     CONSTRAINT cms_branding_settings_logo_header_chk
       CHECK (char_length(btrim(logo_header_path)) BETWEEN 1 AND 500),
+  logo_header_overlay_path text NOT NULL DEFAULT '/brand/logo-inverted.svg'
+    CONSTRAINT cms_branding_settings_logo_header_overlay_chk
+      CHECK (char_length(btrim(logo_header_overlay_path)) BETWEEN 1 AND 500),
   logo_footer_path text NOT NULL DEFAULT '/brand/logo-inverted.svg'
     CONSTRAINT cms_branding_settings_logo_footer_chk
       CHECK (char_length(btrim(logo_footer_path)) BETWEEN 1 AND 500),
@@ -3445,7 +3450,9 @@ INSERT INTO public.cms_branding_settings (id)
 VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
--- Idempotent logo display-size columns for databases created before this revision.
+-- Idempotent columns for databases created before this revision.
+ALTER TABLE public.cms_branding_settings
+  ADD COLUMN IF NOT EXISTS logo_header_overlay_path text NOT NULL DEFAULT '/brand/logo-inverted.svg';
 ALTER TABLE public.cms_branding_settings
   ADD COLUMN IF NOT EXISTS logo_header_size text NOT NULL DEFAULT 'md';
 ALTER TABLE public.cms_branding_settings
@@ -3500,8 +3507,15 @@ CREATE POLICY cms_branding_settings_update_managers
 -- 4. Atomic update RPC with audit trail
 -- ============================================================================
 
+-- Drop prior RPC signatures (17-arg legacy, 25-arg sizes, 26-arg overlay).
 DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
   text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text
+);
+DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
+  text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+);
+DROP FUNCTION IF EXISTS public.admin_update_cms_branding(
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 );
 
 CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
@@ -3509,6 +3523,7 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_branding(
   p_brand_tagline text,
   p_brand_domain text,
   p_logo_header_path text,
+  p_logo_header_overlay_path text,
   p_logo_footer_path text,
   p_logo_cms_path text,
   p_logo_mark_path text,
@@ -3563,6 +3578,7 @@ BEGIN
          brand_tagline = btrim(p_brand_tagline),
          brand_domain = lower(btrim(p_brand_domain)),
          logo_header_path = btrim(p_logo_header_path),
+         logo_header_overlay_path = btrim(p_logo_header_overlay_path),
          logo_footer_path = btrim(p_logo_footer_path),
          logo_cms_path = btrim(p_logo_cms_path),
          logo_mark_path = btrim(p_logo_mark_path),
@@ -3613,10 +3629,10 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_update_cms_branding(
-  text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
+  text, text, text, text, text, text, text, text, text, text, integer, text, integer, text, integer, text, integer, text, text, text, text, text, text, text, text, text
 ) TO authenticated;
 
 -- ============================================================================

@@ -7,9 +7,12 @@ export type BrandingSettings = {
   brandTagline: string;
   brandDomain: string;
   siteUrl: string;
+  /** Solid header (scrolled / light background). */
   logoHeaderPath: string;
   logoHeaderSize: BrandingLogoSize;
   logoHeaderFreeHeightPx: number | null;
+  /** Transparent overlay header (hero pages before scroll). Prefer light artwork. */
+  logoHeaderOverlayPath: string;
   logoFooterPath: string;
   logoFooterSize: BrandingLogoSize;
   logoFooterFreeHeightPx: number | null;
@@ -34,6 +37,7 @@ export type BrandingSettings = {
 
 export type BrandingLogoSlot =
   | "logo_header_path"
+  | "logo_header_overlay_path"
   | "logo_footer_path"
   | "logo_cms_path"
   | "logo_mark_path"
@@ -41,6 +45,7 @@ export type BrandingLogoSlot =
 
 export const BRANDING_LOGO_SLOTS: readonly BrandingLogoSlot[] = [
   "logo_header_path",
+  "logo_header_overlay_path",
   "logo_footer_path",
   "logo_cms_path",
   "logo_mark_path",
