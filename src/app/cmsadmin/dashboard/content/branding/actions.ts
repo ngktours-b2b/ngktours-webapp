@@ -37,6 +37,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type LogoSizeField =
   | "logo_header"
+  | "logo_header_overlay"
   | "logo_footer"
   | "logo_cms"
   | "logo_mark";
