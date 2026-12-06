@@ -76,13 +76,13 @@ async function readBrandingRow(
   if (error) {
     const code = error.code ?? "";
     const message = (error.message ?? "").toLowerCase();
+    // Only treat true missing-relation / schema-cache misses as migration pending.
+    // Permission/RLS errors must not disable the branding editor.
     const migrationPending =
       code === "42P01" ||
       code === "PGRST205" ||
-      code === "PGRST116" ||
-      message.includes("cms_branding_settings") ||
-      message.includes("schema cache") ||
-      message.includes("does not exist");
+      message.includes("does not exist") ||
+      (message.includes("schema cache") && message.includes("could not find"));
 
     return { branding: DEFAULT_BRANDING, migrationPending };
   }

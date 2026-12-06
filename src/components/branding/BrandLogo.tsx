@@ -30,6 +30,8 @@ export function BrandLogo({
 }: BrandLogoProps) {
   const height = resolveBrandingLogoHeightPx(size, freeHeightPx);
   const width = Math.round(height * 4);
+  // Built-in /brand/* assets may be inverted on dark/overlay chrome; custom uploads keep colors.
+  const isDefaultAsset = src.trim().startsWith("/brand/");
 
   return (
     <Image
@@ -39,6 +41,7 @@ export function BrandLogo({
       height={height}
       priority={priority}
       unoptimized
+      data-default-logo={isDefaultAsset ? "true" : "false"}
       className={`w-auto object-contain object-left ${className}`.trim()}
       style={{
         height: `${height}px`,

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { BrandingSettingsClient } from "@/components/cms/BrandingSettingsClient";
 import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { loadFreshBrandingSettings } from "@/lib/cms/branding";
+import { getR2RuntimeConfig } from "@/lib/media/r2-config";
 
 export const metadata: Metadata = {
   title: "Branding",
@@ -35,12 +36,15 @@ export default async function CmsBrandingSettingsPage() {
   }
 
   const { branding, migrationPending } = brandingResult;
+  const r2 = getR2RuntimeConfig();
 
   return (
     <BrandingSettingsClient
       branding={branding}
       canManage={canManage}
       migrationPending={migrationPending}
+      r2Configured={r2.ok}
+      r2Missing={r2.ok ? [] : r2.missing}
     />
   );
 }

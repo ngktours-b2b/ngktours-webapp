@@ -3469,6 +3469,7 @@ ALTER TABLE public.cms_branding_settings
 
 GRANT SELECT ON public.cms_branding_settings TO anon, authenticated;
 GRANT UPDATE ON public.cms_branding_settings TO authenticated;
+GRANT SELECT, UPDATE ON public.cms_branding_settings TO service_role;
 
 ALTER TABLE public.cms_branding_settings ENABLE ROW LEVEL SECURITY;
 
@@ -3709,6 +3710,7 @@ ON CONFLICT (slug) DO UPDATE
 
 GRANT SELECT ON public.cms_destinations TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.cms_destinations TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.cms_destinations TO service_role;
 
 ALTER TABLE public.cms_destinations ENABLE ROW LEVEL SECURITY;
 
@@ -3779,6 +3781,7 @@ ON CONFLICT (id) DO NOTHING;
 
 GRANT SELECT ON public.cms_media_storage_settings TO authenticated;
 GRANT UPDATE ON public.cms_media_storage_settings TO authenticated;
+GRANT SELECT, UPDATE ON public.cms_media_storage_settings TO service_role;
 
 ALTER TABLE public.cms_media_storage_settings ENABLE ROW LEVEL SECURITY;
 
@@ -3913,6 +3916,7 @@ CREATE TRIGGER cms_media_assets_set_updated_at
 
 GRANT SELECT ON public.cms_media_assets TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.cms_media_assets TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.cms_media_assets TO service_role;
 
 ALTER TABLE public.cms_media_assets ENABLE ROW LEVEL SECURITY;
 

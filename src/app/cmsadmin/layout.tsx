@@ -1,20 +1,34 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { io } from "next/cache";
 import { BRAND_NAME } from "@/lib/brand";
+import { brandingAssetUrl } from "@/lib/cms/branding-logo";
+import { loadBrandingSettings } from "@/lib/cms/branding";
 
 // Keep Instant Navigation enabled for CMS. `instant = false` is reserved for
 // booking/invoice provider layouts, not the staff dashboard shell.
 
-export const metadata: Metadata = {
-  title: {
-    default: `CMS Administration | ${BRAND_NAME}`,
-    template: `%s | ${BRAND_NAME} CMS`,
-  },
-  robots: {
-    index: false,
-    follow: false,
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  await io();
+  const { branding } = await loadBrandingSettings();
+  const favicon = brandingAssetUrl(branding.faviconPath, branding.updatedAt);
+  const mark = brandingAssetUrl(branding.logoMarkPath, branding.updatedAt);
+  return {
+    title: {
+      default: `CMS Administration | ${branding.brandName || BRAND_NAME}`,
+      template: `%s | ${branding.brandName || BRAND_NAME} CMS`,
+    },
+    icons: {
+      icon: favicon,
+      shortcut: favicon,
+      apple: mark,
+    },
+    robots: {
+      index: false,
+      follow: false,
+    },
+  };
+}
 
 /**
  * Root layout for /cmsadmin. Intentionally does NOT enforce authentication so

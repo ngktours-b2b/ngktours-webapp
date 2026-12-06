@@ -23,6 +23,8 @@ export type SchemaTableCheck = {
   id: string;
   label: string;
   ok: boolean;
+  /** UI pill label — Missing vs Grants needed vs OK. */
+  statusLabel: "OK" | "Missing" | "Grants needed" | "Error";
   detail: string;
 };
 
@@ -129,25 +131,42 @@ async function probeTable(
       .from(table as "profiles")
       .select("*", { count: "exact", head: true });
     if (!error) {
-      return { id, label, ok: true, detail: "Available" };
+      return { id, label, ok: true, statusLabel: "OK", detail: "Available" };
     }
     const code = error.code ?? "";
     const message = error.message ?? "Unavailable";
-    if (code === "PGRST205" || message.toLowerCase().includes("could not find the table")) {
+    const lower = message.toLowerCase();
+    if (code === "PGRST205" || lower.includes("could not find the table")) {
       return {
         id,
         label,
         ok: false,
+        statusLabel: "Missing",
         detail:
           "Missing — apply database-ngk-patch.sql (or the CMS sections of database-ngk.sql) in the Supabase SQL Editor",
       };
     }
-    return { id, label, ok: false, detail: message };
+    if (
+      code === "42501" ||
+      lower.includes("permission denied") ||
+      lower.includes("grant the required privileges")
+    ) {
+      return {
+        id,
+        label,
+        ok: false,
+        statusLabel: "Grants needed",
+        detail:
+          "Table exists but service_role lacks privileges — run the latest database-ngk-patch.sql (GRANT service_role)",
+      };
+    }
+    return { id, label, ok: false, statusLabel: "Error", detail: message };
   } catch (error: unknown) {
     return {
       id,
       label,
       ok: false,
+      statusLabel: "Error",
       detail: error instanceof Error ? error.message : "Probe failed",
     };
   }

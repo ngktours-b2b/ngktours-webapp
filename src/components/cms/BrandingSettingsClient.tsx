@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import {
@@ -10,7 +11,10 @@ import {
 import { MediaPicker } from "@/components/cms/MediaPicker";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { DEFAULT_BRANDING } from "@/lib/brand";
-import { BRANDING_LOGO_SIZE_OPTIONS } from "@/lib/cms/branding-logo";
+import {
+  BRANDING_LOGO_SIZE_OPTIONS,
+  resolveBrandingLogoHeightPx,
+} from "@/lib/cms/branding-logo";
 import type {
   BrandingLogoSize,
   BrandingLogoSlot,
@@ -22,6 +26,8 @@ type BrandingSettingsClientProps = {
   branding: BrandingSettings;
   canManage: boolean;
   migrationPending: boolean;
+  r2Configured: boolean;
+  r2Missing: string[];
 };
 
 const INITIAL_STATE: BrandingMutationState = { ok: false, message: null, error: null };
@@ -50,6 +56,7 @@ type LogoFieldConfig = {
   slot: BrandingLogoSlot;
   label: string;
   help: string;
+  appearsOn: string[];
   previewClass: string;
   sizeField?: LogoSizeField;
   defaultSize: BrandingLogoSize;
@@ -60,7 +67,8 @@ const LOGO_FIELDS: LogoFieldConfig[] = [
   {
     slot: "logo_header_path",
     label: "Storefront header logo",
-    help: "Public website header (home, tours, cart, etc.). This is the main storefront logo.",
+    help: "Main public website logo in the top navigation.",
+    appearsOn: ["Home & all storefront pages", "Header navigation"],
     previewClass: "bg-white",
     sizeField: "logo_header",
     defaultSize: "md",
@@ -69,7 +77,8 @@ const LOGO_FIELDS: LogoFieldConfig[] = [
   {
     slot: "logo_footer_path",
     label: "Storefront footer logo",
-    help: "Public website footer. Prefer inverted/light artwork for dark footer backgrounds.",
+    help: "Logo in the dark website footer. Prefer a light / inverted version.",
+    appearsOn: ["Storefront footer"],
     previewClass: "bg-slate-900",
     sizeField: "logo_footer",
     defaultSize: "md",
@@ -77,8 +86,9 @@ const LOGO_FIELDS: LogoFieldConfig[] = [
   },
   {
     slot: "logo_cms_path",
-    label: "CMS header / sidebar logo",
-    help: "CMS dashboard sidebar and staff login chrome.",
+    label: "CMS logo",
+    help: "Used in the CMS sidebar and staff login screens (login panel auto-inverts for the dark side).",
+    appearsOn: ["CMS sidebar", "CMS login (mobile + desktop panel)"],
     previewClass: "bg-white",
     sizeField: "logo_cms",
     defaultSize: "md",
@@ -86,8 +96,9 @@ const LOGO_FIELDS: LogoFieldConfig[] = [
   },
   {
     slot: "logo_mark_path",
-    label: "Brand mark / compact icon",
-    help: "Compact square mark for compact UI and Apple touch icon fallbacks.",
+    label: "Brand mark",
+    help: "Square mark used as the Apple touch icon fallback on the public site.",
+    appearsOn: ["Apple touch icon (storefront)"],
     previewClass: "bg-slate-50",
     sizeField: "logo_mark",
     defaultSize: "sm",
@@ -95,8 +106,9 @@ const LOGO_FIELDS: LogoFieldConfig[] = [
   },
   {
     slot: "favicon_path",
-    label: "Browser favicon / app icon",
-    help: "Browser tab icon for the storefront. Prefer a square PNG/SVG/ICO.",
+    label: "Favicon",
+    help: "Browser tab icon for the public storefront. Prefer a square PNG, SVG, or ICO.",
+    appearsOn: ["Browser tab (storefront)"],
     previewClass: "bg-slate-50",
     defaultSize: "sm",
     defaultFreeHeight: null,
@@ -178,11 +190,13 @@ function LogoSlotEditor({
   config,
   branding,
   canManage,
+  r2Configured,
   onSlotMessage,
 }: {
   config: LogoFieldConfig;
   branding: BrandingSettings;
   canManage: boolean;
+  r2Configured: boolean;
   onSlotMessage: (state: BrandingMutationState) => void;
 }) {
   const router = useRouter();
@@ -192,7 +206,6 @@ function LogoSlotEditor({
   const initialSize = sizeForSlot(branding, config.sizeField);
   const [pathValue, setPathValue] = useState(currentPath);
   const [localPreview, setLocalPreview] = useState<string | null>(null);
-  const [resetChecked, setResetChecked] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isClearing, startClearTransition] = useTransition();
   const [sizeValue, setSizeValue] = useState<BrandingLogoSize>(
@@ -201,18 +214,32 @@ function LogoSlotEditor({
   const [freeHeight, setFreeHeight] = useState(
     String(initialSize.freeHeightPx ?? config.defaultFreeHeight ?? 36),
   );
-  const previewUrl = resetChecked ? defaultPath : (localPreview ?? pathValue);
+  const previewUrl = localPreview ?? pathValue;
+  const previewHeight = resolveBrandingLogoHeightPx(
+    config.sizeField ? sizeValue : "sm",
+    config.sizeField && sizeValue === "free"
+      ? Number.parseInt(freeHeight, 10) || 36
+      : null,
+  );
 
   useEffect(() => {
     setPathValue(currentPath);
-    setLocalPreview(null);
-    setResetChecked(false);
+    setLocalPreview((prev) => {
+      if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+      return null;
+    });
   }, [currentPath]);
+
+  useEffect(() => {
+    return () => {
+      if (localPreview?.startsWith("blob:")) URL.revokeObjectURL(localPreview);
+    };
+  }, [localPreview]);
 
   const handleClearAndDelete = () => {
     if (!canManage || isDefault || isClearing) return;
     const confirmed = window.confirm(
-      `Delete the current ${config.label.toLowerCase()} and restore the default asset? This also removes the uploaded image from R2 / Media Gallery when it is not used by another logo slot.`,
+      `Remove the current ${config.label.toLowerCase()} and restore the default? Uploaded R2 / gallery files are deleted when unused by other slots.`,
     );
     if (!confirmed) return;
 
@@ -222,32 +249,55 @@ function LogoSlotEditor({
       if (result.ok) {
         setPathValue(defaultPath);
         setLocalPreview(null);
-        setResetChecked(false);
         router.refresh();
       }
     });
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row">
+    <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">{config.label}</h3>
+            <p className="mt-0.5 text-xs text-slate-500">{config.help}</p>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              isDefault
+                ? "bg-slate-200 text-slate-600"
+                : "bg-emerald-100 text-emerald-800"
+            }`}
+          >
+            {isDefault ? "Default asset" : "Custom upload"}
+          </span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {config.appearsOn.map((place) => (
+            <span
+              key={place}
+              className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200"
+            >
+              {place}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:p-5">
         <div
-          className={`flex h-24 w-full shrink-0 items-center justify-center rounded-lg border border-slate-200 px-4 sm:w-48 ${config.previewClass}`}
+          className={`flex min-h-[7rem] w-full shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-200 px-4 sm:w-52 ${config.previewClass}`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- branding preview may be blob/R2/local */}
           <img
             src={previewUrl}
             alt={`${config.label} preview`}
-            className="max-h-12 w-auto object-contain"
+            className="w-auto object-contain"
+            style={{ height: `${previewHeight}px`, maxHeight: "72px" }}
           />
         </div>
 
         <div className="min-w-0 flex-1 space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">{config.label}</h3>
-            <p className="mt-0.5 text-xs text-slate-500">{config.help}</p>
-          </div>
-
           <input type="hidden" name={config.slot} value={pathValue} />
 
           {config.sizeField ? (
@@ -307,36 +357,37 @@ function LogoSlotEditor({
               htmlFor={`upload_${config.slot}`}
               className="mb-1 block text-xs font-medium text-slate-700"
             >
-              Upload new file (saved to R2 Media Gallery)
+              Upload file
             </label>
             <input
               id={`upload_${config.slot}`}
               name={`upload_${config.slot}`}
               type="file"
               accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,.ico"
-              disabled={!canManage || resetChecked || isClearing}
+              disabled={!canManage || isClearing || !r2Configured}
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (!file) {
-                  setLocalPreview(null);
-                  return;
-                }
-                setLocalPreview(URL.createObjectURL(file));
-                setResetChecked(false);
+                setLocalPreview((prev) => {
+                  if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+                  return file ? URL.createObjectURL(file) : null;
+                });
               }}
               className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
             />
+            <p className="mt-1 text-[11px] text-slate-400">
+              PNG, JPG, WEBP, SVG, or ICO · max 2 MB · saved to R2 Media Gallery on Save
+            </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={!canManage || resetChecked || isClearing}
+              disabled={!canManage || isClearing || !r2Configured}
               onClick={() => setPickerOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
             >
               <MaterialIcon name="photo_library" className="text-[16px]" />
-              Choose from media gallery
+              Choose from gallery
             </button>
 
             <button
@@ -346,30 +397,12 @@ function LogoSlotEditor({
               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
             >
               <MaterialIcon name="delete" className="text-[16px]" />
-              {isClearing ? "Deleting…" : "Delete current image"}
+              {isClearing ? "Deleting…" : "Delete & restore default"}
             </button>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-            <input
-              type="checkbox"
-              name={`reset_${config.slot}`}
-              value="1"
-              checked={resetChecked}
-              disabled={!canManage || isClearing}
-              onChange={(event) => {
-                setResetChecked(event.target.checked);
-                if (event.target.checked) {
-                  setLocalPreview(null);
-                }
-              }}
-              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-            />
-            Reset to default asset on save (also deletes previous upload)
-          </label>
-
           <p className="truncate font-mono text-[11px] text-slate-400" title={pathValue}>
-            Current: {pathValue}
+            {pathValue}
           </p>
         </div>
       </div>
@@ -394,11 +427,13 @@ function LogoSlotEditor({
         onSelect={(selection) => {
           if (selection.mode !== "single" || !selection.media) return;
           setPathValue(selection.media.publicUrl);
-          setLocalPreview(selection.media.publicUrl);
-          setResetChecked(false);
+          setLocalPreview((prev) => {
+            if (prev?.startsWith("blob:")) URL.revokeObjectURL(prev);
+            return selection.media!.publicUrl;
+          });
         }}
       />
-    </div>
+    </article>
   );
 }
 
@@ -406,6 +441,8 @@ export function BrandingSettingsClient({
   branding,
   canManage,
   migrationPending,
+  r2Configured,
+  r2Missing,
 }: BrandingSettingsClientProps) {
   const router = useRouter();
   const [slotState, setSlotState] = useState<BrandingMutationState | null>(null);
@@ -422,23 +459,24 @@ export function BrandingSettingsClient({
   }, [state.ok, state.message, router]);
 
   const feedback = slotState ?? state;
+  const formKey = `${branding.updatedAt ?? "new"}:${branding.brandName}`;
 
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
               CMS Content
             </p>
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Branding</h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-600">
-              Manage brand identity, storefront and CMS logos, support contacts, and social links.
-              Logo uploads go to Cloudflare R2 and appear in Media Gallery under Branding.
+              Set brand identity and logos for the storefront and CMS. Each logo card shows exactly
+              where it appears. Upload to Cloudflare R2, then click Save branding.
             </p>
           </div>
           {branding.updatedAt ? (
-            <p className="text-xs text-slate-500">
+            <p className="shrink-0 text-xs text-slate-500">
               Last updated{" "}
               <time dateTime={branding.updatedAt}>
                 {formatBrandingUpdatedAt(branding.updatedAt)}
@@ -455,14 +493,36 @@ export function BrandingSettingsClient({
         >
           <MaterialIcon name="info" className="mt-0.5 shrink-0 text-[20px] text-amber-600" />
           <div>
-            <p className="font-semibold">Branding Schema Pending in Supabase</p>
+            <p className="font-semibold">Branding schema not ready</p>
             <p className="mt-0.5 text-xs text-amber-700">
-              Run the CMS Branding Settings section from{" "}
-              <code className="font-mono">database-ngk.sql</code> (or the latest{" "}
-              <code className="font-mono">database-ngk-patch.sql</code>) in the Supabase SQL Editor
-              to activate branding persistence and permission seeding. Logo files upload to
-              Cloudflare R2 (not Supabase Storage). Until then, defaults from{" "}
-              <code className="font-mono">src/lib/brand.ts</code> are shown.
+              Apply <code className="font-mono">database-ngk-patch.sql</code> in the Supabase SQL
+              Editor so branding settings can persist.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {!r2Configured ? (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        >
+          <MaterialIcon name="cloud_off" className="mt-0.5 shrink-0 text-[20px] text-amber-600" />
+          <div>
+            <p className="font-semibold">Cloudflare R2 is not configured in this runtime</p>
+            <p className="mt-0.5 text-xs text-amber-700">
+              Logo uploads need{" "}
+              <code className="font-mono">{r2Missing.join(", ") || "R2_*"}</code>. For local
+              development put them in <code className="font-mono">.env.local</code> and restart{" "}
+              <code className="font-mono">npm run dev</code>. Vercel vars only apply after redeploy.
+              See{" "}
+              <Link
+                href="/cmsadmin/dashboard/settings/media-storage"
+                className="font-semibold underline underline-offset-2"
+              >
+                Media storage settings
+              </Link>
+              .
             </p>
           </div>
         </div>
@@ -479,11 +539,11 @@ export function BrandingSettingsClient({
         </div>
       ) : null}
 
-      <form action={formAction} className="space-y-6">
+      <form key={formKey} action={formAction} className="space-y-6">
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
           <h2 className="text-base font-semibold text-slate-900">Brand identity</h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="md:col-span-1">
+            <div>
               <label htmlFor="brand_name" className="mb-1.5 block text-xs font-medium text-slate-700">
                 Brand name
               </label>
@@ -541,10 +601,9 @@ export function BrandingSettingsClient({
           <div>
             <h2 className="text-base font-semibold text-slate-900">Logos & icons</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Separate assets for storefront header/footer, CMS chrome, mark, and favicon. Choose
-              Small / Medium / Large / Free size per logo. Upload PNG, JPG, WEBP, SVG, or ICO up to
-              2 MB — files are stored in R2 and listed in Media Gallery. Use Delete to clear a slot
-              and remove the uploaded image.
+              Upload or pick from the Media Gallery, set Small / Medium / Large / Free size, then
+              Save. Header logo shows on the public site; CMS logo shows in the admin sidebar and
+              login; footer logo on the dark storefront footer.
             </p>
           </div>
           <div className="space-y-4">
@@ -554,6 +613,7 @@ export function BrandingSettingsClient({
                 config={config}
                 branding={branding}
                 canManage={canManage}
+                r2Configured={r2Configured}
                 onSlotMessage={setSlotState}
               />
             ))}
@@ -677,7 +737,10 @@ export function BrandingSettingsClient({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-3">
+        <div className="sticky bottom-3 z-10 flex items-center justify-end gap-3 rounded-xl border border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur">
+          <p className="me-auto hidden text-xs text-slate-500 sm:block">
+            Changes apply to storefront header/footer and CMS chrome after save.
+          </p>
           <button
             type="submit"
             disabled={!canManage || isPending || migrationPending}

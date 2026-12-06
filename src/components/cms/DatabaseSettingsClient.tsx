@@ -198,19 +198,45 @@ export function DatabaseSettingsClient({
           ok={envStatus.siteUrlConfigured}
           detail={envStatus.siteUrl ?? undefined}
         />
-        <BoolRow label="R2 account ID" ok={envStatus.r2AccountConfigured} />
-        <BoolRow label="R2 access key" ok={envStatus.r2AccessKeyConfigured} />
-        <BoolRow label="R2 secret key" ok={envStatus.r2SecretConfigured} />
-        <BoolRow label="R2 public URL" ok={envStatus.r2PublicUrlConfigured} />
+        <BoolRow
+          label="R2 account ID"
+          ok={envStatus.r2AccountConfigured}
+          detail="process.env.R2_ACCOUNT_ID in this runtime"
+        />
+        <BoolRow
+          label="R2 access key"
+          ok={envStatus.r2AccessKeyConfigured}
+          detail="process.env.R2_ACCESS_KEY_ID in this runtime"
+        />
+        <BoolRow
+          label="R2 secret key"
+          ok={envStatus.r2SecretConfigured}
+          detail="process.env.R2_SECRET_ACCESS_KEY in this runtime"
+        />
+        <BoolRow
+          label="R2 public URL"
+          ok={envStatus.r2PublicUrlConfigured}
+          detail="process.env.R2_PUBLIC_URL in this runtime"
+        />
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          This page reads env from the <strong>current server process</strong> only. Local{" "}
+          <code className="font-mono">npm run dev</code> uses{" "}
+          <code className="font-mono">.env.local</code> — Vercel dashboard variables are not
+          loaded locally. Copy <code className="font-mono">R2_*</code> into{" "}
+          <code className="font-mono">.env.local</code>, restart the dev server, then refresh.
+          On a Vercel deployment they apply after redeploy.
+        </p>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="mb-2 text-sm font-semibold text-slate-900">Schema health</h2>
         <p className="mb-3 text-xs text-slate-500">
-          Core tables required for CMS login, RBAC, branding, media, and SMTP. If any show
-          Missing, run <code className="font-mono">database-ngk-patch.sql</code> in the Supabase
-          SQL Editor, then click Test connection again. Branding logos also need{" "}
-          <code className="font-mono">R2_*</code> keys in <code className="font-mono">.env.local</code>.
+          Core tables for CMS login, RBAC, branding, media, and SMTP.{" "}
+          <strong className="font-semibold">Missing</strong> = create tables via{" "}
+          <code className="font-mono">database-ngk.sql</code>.{" "}
+          <strong className="font-semibold">Grants needed</strong> = table exists; run the latest{" "}
+          <code className="font-mono">database-ngk-patch.sql</code>. Branding logos also need{" "}
+          <code className="font-mono">R2_*</code> in <code className="font-mono">.env.local</code>.
         </p>
         <div className="divide-y divide-slate-100">
           {test ? (
@@ -220,7 +246,7 @@ export function DatabaseSettingsClient({
                   <p className="text-sm font-medium text-slate-800">{check.label}</p>
                   <p className="mt-0.5 text-xs text-slate-500">{check.detail}</p>
                 </div>
-                <StatusPill ok={check.ok} label={check.ok ? "OK" : "Missing"} />
+                <StatusPill ok={check.ok} label={check.statusLabel} />
               </div>
             ))
           ) : (

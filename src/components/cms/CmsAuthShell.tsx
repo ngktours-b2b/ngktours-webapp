@@ -61,12 +61,12 @@ export function CmsAuthShell({ branding, children }: CmsAuthShellProps) {
         </svg>
 
         <div className="relative z-10 flex max-w-sm flex-col items-center px-8 text-center">
-          <div className="mb-6">
+          <div className="mb-6 [&_img]:[filter:brightness(0)_invert(1)]">
             <BrandLogo
               branding={branding}
-              src={branding.logoFooterPath}
-              size={branding.logoFooterSize}
-              freeHeightPx={branding.logoFooterFreeHeightPx}
+              src={branding.logoCmsPath}
+              size={branding.logoCmsSize}
+              freeHeightPx={branding.logoCmsFreeHeightPx}
               priority
               maxWidthPx={240}
             />
