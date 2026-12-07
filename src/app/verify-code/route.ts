@@ -6,11 +6,25 @@ import { verifyOtpCopyToken } from "@/lib/auth/otp-copy-token";
  * 1) tries once on load (may fail after email-client navigation)
  * 2) always offers an explicit Copy button that works on click
  * 3) pre-selects a readonly input so mobile users can use the system copy UI
+ *
+ * Script nonce: `src/proxy.ts` forwards the per-request CSP nonce as `x-nonce`.
+ * Without stamping it on this inline script, production `script-src` (nonce +
+ * strict-dynamic, no unsafe-inline) blocks the copy UX.
  */
+function resolveRequestScriptNonce(request: Request): string {
+  const raw = request.headers.get("x-nonce")?.trim() ?? "";
+  // Nonces are base64 from createCspNonce(); reject anything that cannot be
+  // safely embedded in an HTML attribute.
+  if (!raw || !/^[A-Za-z0-9+/=_-]+$/.test(raw)) return "";
+  return raw;
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const token = url.searchParams.get("t")?.trim() || "";
   const legacyCode = (url.searchParams.get("code") || "").replace(/\D/g, "").slice(0, 6);
+  const scriptNonce = resolveRequestScriptNonce(request);
+  const scriptNonceAttr = scriptNonce ? ` nonce="${scriptNonce}"` : "";
 
   let code: string | null = null;
   let error: string | null = null;
@@ -76,7 +90,7 @@ export async function GET(request: Request) {
       }
     </div>
   </div>
-  <script>
+  <script${scriptNonceAttr}>
 (function () {
   var code = ${JSON.stringify(safeCode)};
   if (!code) return;

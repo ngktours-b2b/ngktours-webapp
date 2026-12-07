@@ -61,6 +61,11 @@ const CMS_CONTENT_SUBMENU: SubNavItem[] = [
       "cms.blog.manage",
     ],
   },
+  {
+    label: "Destinations",
+    href: "/cmsadmin/dashboard/content/destinations",
+    requiredAnyPermissions: ["cms.destinations.manage"],
+  },
 ];
 
 const SETTINGS_SUBMENU: SubNavItem[] = [
@@ -153,6 +158,9 @@ function getHeaderTitle(pathname: string): string {
   }
   if (pathname.startsWith("/cmsadmin/dashboard/settings")) return "Settings";
   if (pathname.startsWith("/cmsadmin/dashboard/content/branding")) return "Branding";
+  if (pathname.startsWith("/cmsadmin/dashboard/content/destinations")) {
+    return "Destinations";
+  }
   if (pathname.startsWith("/cmsadmin/dashboard/content")) return "CMS Content";
   if (pathname.startsWith("/cmsadmin/dashboard/users")) return "User Management";
   if (pathname.startsWith("/cmsadmin/dashboard/rbac")) return "Roles & RBAC";

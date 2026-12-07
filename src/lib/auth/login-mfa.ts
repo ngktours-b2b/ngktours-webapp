@@ -16,7 +16,6 @@ import { readSmtpEnvFallback } from "@/lib/cms/smtp";
 import { buildOtpVerifyUrl } from "@/lib/auth/otp-copy-token";
 import { buildLoginOtpEmailContent } from "@/lib/email/login-otp-content";
 import { sendViaPostmark, sendViaResend } from "@/lib/email/providers";
-import { sendEmail } from "@/lib/email/send-email";
 import { consumeRateLimit as consumeInMemoryRateLimit } from "@/lib/media/rate-limit";
 
 export {
@@ -398,11 +397,25 @@ export async function sendLoginOtpEmail(input: {
   const env = readSmtpEnvFallback();
   const directErrors: string[] = [];
 
-  if (env.resendApiKey && env.resendFromEmail) {
+  // Sanitize once before any env provider dispatch. Never send unsanitized HTML.
+  const { sanitizeHtmlForTransport } = await import(
+    "@/lib/email/sanitize-html-for-transport"
+  );
+  let transportHtml: string | null = null;
+  try {
+    transportHtml = sanitizeHtmlForTransport(html);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Email HTML sanitization failed.";
+    directErrors.push(message);
+    console.error(`[NGK MFA] OTP HTML sanitization failed: ${message}`);
+  }
+
+  if (transportHtml && env.resendApiKey && env.resendFromEmail) {
     const direct = await sendViaResend(env.resendApiKey, {
       to: input.email,
       subject,
-      html,
+      html: transportHtml,
       text,
       fromEmail: env.resendFromEmail,
       fromName: env.resendFromName,
@@ -419,11 +432,11 @@ export async function sendLoginOtpEmail(input: {
     console.error(`[NGK MFA] Resend env send failed: ${direct.error}`);
   }
 
-  if (env.postmarkServerToken && env.postmarkFromEmail) {
+  if (transportHtml && env.postmarkServerToken && env.postmarkFromEmail) {
     const direct = await sendViaPostmark(env.postmarkServerToken, {
       to: input.email,
       subject,
-      html,
+      html: transportHtml,
       text,
       fromEmail: env.postmarkFromEmail,
       fromName: env.postmarkFromName,
@@ -441,6 +454,7 @@ export async function sendLoginOtpEmail(input: {
     console.error(`[NGK MFA] Postmark env send failed: ${direct.error}`);
   }
 
+  const { sendEmail } = await import("@/lib/email/send-email");
   const result = await sendEmail({
     category: "otp_security",
     templateKey: "login_otp",
@@ -458,12 +472,14 @@ export async function sendLoginOtpEmail(input: {
   }
 
   // Fallback plain content if CMS template/SMTP routing is incomplete.
+  // contentAlreadyRendered skips interpolation; sendEmail still sanitizes HTML.
   const fallback = await sendEmail({
     category: "otp_security",
     to: input.email,
     subject,
     html,
     text,
+    contentAlreadyRendered: true,
   });
 
   if (fallback.ok) {

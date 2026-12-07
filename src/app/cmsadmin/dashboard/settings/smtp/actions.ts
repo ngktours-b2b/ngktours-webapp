@@ -11,11 +11,18 @@ import {
   sendSmtpProviderTestEmail,
   testSmtpProviderConnection,
 } from "@/lib/cms/smtp";
+import {
+  buildSmtpConnectionTestRpcArgs,
+  toSafeSmtpSendTestMessage,
+} from "@/lib/email/smtp-error";
 import { consumeRateLimit } from "@/lib/media/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { mapSafeAdminError, parseEmail } from "@/lib/validation/cms";
 import type { EmailTemplateRecord } from "@/types/email-templates";
-import { getTemplateDefinition } from "@/types/email-templates";
+import {
+  buildSampleVariables,
+  getTemplateDefinition,
+} from "@/types/email-templates";
 import {
   createDefaultCategoryRouting,
   EMAIL_CATEGORIES,
@@ -307,12 +314,9 @@ export async function testSmtpProviderAction(
   }
 
   const result = await testSmtpProviderConnection(provider, secret);
+  const record = buildSmtpConnectionTestRpcArgs(provider, result);
 
-  await supabase.rpc("admin_record_cms_smtp_connection_test", {
-    p_provider: provider,
-    p_ok: result.ok,
-    p_message: result.message,
-  });
+  await supabase.rpc("admin_record_cms_smtp_connection_test", record);
 
   revalidatePath(SMTP_PATH);
   const settings = await reloadSettings();
@@ -321,14 +325,14 @@ export async function testSmtpProviderAction(
     return {
       ok: false,
       message: null,
-      error: result.message,
+      error: record.p_message,
       settings,
     };
   }
 
   return {
     ok: true,
-    message: result.message,
+    message: record.p_message,
     error: null,
     settings,
   };
@@ -437,14 +441,15 @@ export async function sendSmtpTestEmailAction(
     return {
       ok: false,
       message: null,
-      error: result.message,
+      error: toSafeSmtpSendTestMessage(provider, false, result.message),
       settings,
     };
   }
 
+  const safeMessage = toSafeSmtpSendTestMessage(provider, true, result.message);
   return {
     ok: true,
-    message: `${result.message} Delivered to ${recipient.data}.`,
+    message: `${safeMessage} Delivered to ${recipient.data}.`,
     error: null,
     settings,
   };
@@ -535,6 +540,52 @@ export async function saveEmailTemplateAction(
     message: `Template “${name}” saved.`,
     error: null,
     templates: await reloadTemplates(),
+  };
+}
+
+export type EmailTemplatePreviewResult =
+  | { ok: true; subject: string; html: string; text?: string }
+  | { ok: false; error: string };
+
+/**
+ * Server-side email template preview using the same sanitizer as outbound send.
+ */
+export async function previewEmailTemplateAction(input: {
+  subject: string;
+  htmlBody: string;
+  textBody: string;
+  category: string;
+  templateKey: string;
+}): Promise<EmailTemplatePreviewResult> {
+  const supabase = await createSupabaseServerClient();
+  const staff = await getVerifiedCmsContext(supabase);
+
+  if (!canManageSmtpSettings(staff)) {
+    return { ok: false, error: "You do not have permission to preview templates." };
+  }
+
+  if (!isEmailCategory(input.category)) {
+    return { ok: false, error: "Unknown category." };
+  }
+
+  const definition = getTemplateDefinition(input.category, input.templateKey);
+  const sampleVars = definition ? buildSampleVariables(definition) : {};
+
+  const { renderEmailContent } = await import("@/lib/email/render-template");
+  const rendered = renderEmailContent(
+    {
+      subject: input.subject,
+      html: input.htmlBody,
+      text: input.textBody,
+    },
+    sampleVars,
+  );
+
+  return {
+    ok: true,
+    subject: rendered.subject,
+    html: rendered.html,
+    text: rendered.text,
   };
 }
 

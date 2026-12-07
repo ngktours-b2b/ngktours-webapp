@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState, useTransition } from "react";
 import {
   assignAllCategoriesToProviderAction,
+  previewEmailTemplateAction,
   resetEmailTemplateAction,
   saveEmailTemplateAction,
   saveSmtpCategoryRoutingAction,
@@ -13,10 +14,8 @@ import {
 } from "@/app/cmsadmin/dashboard/settings/smtp/actions";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import {
-  buildSampleVariables,
   getTemplateDefinition,
   listTemplateDefinitionsForCategory,
-  renderTemplateString,
   type EmailTemplateRecord,
 } from "@/types/email-templates";
 import {
@@ -522,10 +521,32 @@ function TemplateEditorForm({
     INITIAL,
   );
   const [resetPending, startReset] = useTransition();
+  const [previewSubject, setPreviewSubject] = useState("");
+  const [previewHtml, setPreviewHtml] = useState("");
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewPending, setPreviewPending] = useState(false);
 
-  const sampleVars = definition ? buildSampleVariables(definition) : {};
-  const previewSubject = renderTemplateString(draft.subject, sampleVars);
-  const previewHtml = renderTemplateString(draft.htmlBody, sampleVars);
+  const loadSecurePreview = () => {
+    setPreviewPending(true);
+    setPreviewError(null);
+    void previewEmailTemplateAction({
+      subject: draft.subject,
+      htmlBody: draft.htmlBody,
+      textBody: draft.textBody,
+      category: record.category,
+      templateKey: record.templateKey,
+    }).then((result) => {
+      setPreviewPending(false);
+      if (!result.ok) {
+        setPreviewError(result.error);
+        setPreviewSubject("");
+        setPreviewHtml("");
+        return;
+      }
+      setPreviewSubject(result.subject);
+      setPreviewHtml(result.html);
+    });
+  };
 
   return (
     <form action={saveAction} className="cms-smtp-editor-shell">
@@ -564,7 +585,10 @@ function TemplateEditorForm({
             <button
               type="button"
               data-active={mode === "preview" ? "true" : "false"}
-              onClick={() => setMode("preview")}
+              onClick={() => {
+                setMode("preview");
+                loadSecurePreview();
+              }}
             >
               Preview
             </button>
@@ -652,7 +676,17 @@ function TemplateEditorForm({
         <>
           <input type="hidden" name="html_body" value={draft.htmlBody} />
           <div className="cms-smtp-preview-frame">
-            <iframe title="Email template preview" sandbox="" srcDoc={previewHtml} />
+            {previewPending ? (
+              <p className="p-4 text-sm text-slate-500">Rendering secure preview…</p>
+            ) : previewError ? (
+              <p className="p-4 text-sm text-red-600">{previewError}</p>
+            ) : (
+              <iframe
+                title="Email template preview"
+                sandbox=""
+                srcDoc={previewHtml}
+              />
+            )}
           </div>
         </>
       )}

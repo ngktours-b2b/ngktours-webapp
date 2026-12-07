@@ -181,6 +181,27 @@ export async function loadMediaStorageSettings(
   };
 }
 
+function mapDestinationRows(
+  rows: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    country_code: string;
+    is_active: boolean;
+    sort_order: number;
+  }>,
+): CmsDestination[] {
+  return rows.map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    countryCode: row.country_code,
+    isActive: row.is_active,
+    sortOrder: row.sort_order,
+  }));
+}
+
+/** Active destinations only — safe for media gallery / public filter lists. */
 export async function loadCmsDestinations(
   supabase: SupabaseClient<Database>,
 ): Promise<{ destinations: CmsDestination[]; migrationPending: boolean }> {
@@ -196,14 +217,30 @@ export async function loadCmsDestinations(
   }
 
   return {
-    destinations: (data ?? []).map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      name: row.name,
-      countryCode: row.country_code,
-      isActive: row.is_active,
-      sortOrder: row.sort_order,
-    })),
+    destinations: mapDestinationRows(data ?? []),
+    migrationPending: false,
+  };
+}
+
+/**
+ * All destinations visible to the caller under RLS.
+ * Inactive rows require super admin or cms.destinations.manage.
+ */
+export async function loadAllCmsDestinations(
+  supabase: SupabaseClient<Database>,
+): Promise<{ destinations: CmsDestination[]; migrationPending: boolean }> {
+  const { data, error } = await supabase
+    .from("cms_destinations")
+    .select("id, slug, name, country_code, is_active, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (error) {
+    return { destinations: [], migrationPending: true };
+  }
+
+  return {
+    destinations: mapDestinationRows(data ?? []),
     migrationPending: false,
   };
 }

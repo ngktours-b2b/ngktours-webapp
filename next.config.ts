@@ -1,72 +1,15 @@
 import type { NextConfig } from "next";
 
-function buildContentSecurityPolicy(): string {
-  const supabaseOrigin = (() => {
-    const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-    if (!raw) return "";
-    try {
-      return new URL(raw).origin;
-    } catch {
-      return "";
-    }
-  })();
-
-  const r2PublicOrigin = (() => {
-    const raw = process.env.R2_PUBLIC_URL?.trim();
-    if (!raw) return "";
-    try {
-      return new URL(raw).origin;
-    } catch {
-      return "";
-    }
-  })();
-
-  const r2EndpointOrigin = (() => {
-    const raw =
-      process.env.R2_ENDPOINT?.trim() ||
-      (process.env.R2_ACCOUNT_ID?.trim()
-        ? `https://${process.env.R2_ACCOUNT_ID.trim()}.r2.cloudflarestorage.com`
-        : "");
-    if (!raw) return "";
-    try {
-      return new URL(raw).origin;
-    } catch {
-      return "";
-    }
-  })();
-
-  const connectSrc = [
-    "'self'",
-    "https://*.supabase.co",
-    "wss://*.supabase.co",
-    supabaseOrigin,
-    r2PublicOrigin,
-    r2EndpointOrigin,
-    "https://*.r2.cloudflarestorage.com",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  return [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob: https:",
-    `connect-src ${connectSrc}`,
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join("; ");
-}
-
+/**
+ * Non-CSP security headers remain in next.config so static assets that skip
+ * `src/proxy.ts` still receive them.
+ *
+ * Content-Security-Policy is set per-request in `src/proxy.ts` with a fresh
+ * cryptographic nonce (required for Next.js script nonce stamping). A static
+ * CSP here would either reintroduce `unsafe-inline`/`unsafe-eval` or conflict
+ * with the nonce-based policy by emitting a second CSP header.
+ */
 const securityHeaders = [
-  {
-    key: "Content-Security-Policy",
-    value: buildContentSecurityPolicy(),
-  },
   {
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains; preload",

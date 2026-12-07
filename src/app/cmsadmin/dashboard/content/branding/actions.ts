@@ -368,9 +368,22 @@ export async function updateBrandingSettingsAction(
     const uploaded = formData.get(`upload_${slot}`);
     return uploaded instanceof File && uploaded.size > 0;
   });
+  const hasLogoClear = BRANDING_LOGO_SLOTS.some(
+    (slot) =>
+      formData.get(`reset_${slot}`) === "1" || formData.get(`delete_${slot}`) === "1",
+  );
   if (hasLogoUpload) {
     const rate = await enforceMediaRateLimit({
       operation: "branding-upload",
+      userId: staff.userId,
+    });
+    if (!rate.allowed) {
+      return { ok: false, message: null, error: rate.errorMessage };
+    }
+  }
+  if (hasLogoClear) {
+    const rate = await enforceMediaRateLimit({
+      operation: "branding-clear",
       userId: staff.userId,
     });
     if (!rate.allowed) {

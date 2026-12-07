@@ -1,9 +1,13 @@
 import type { EmailCategory } from "@/types/smtp";
 
+export type EmailTemplateVariableKind = "text" | "url";
+
 export type EmailTemplateVariable = {
   key: string;
   label: string;
   sample: string;
+  /** Default `text`. URL keys are validated against approved origins when rendered. */
+  kind?: EmailTemplateVariableKind;
 };
 
 export type EmailTemplateDefinition = {
@@ -80,6 +84,7 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
         key: "verify_url",
         label: "Copy page URL",
         sample: "https://ngktours.com/verify-code?t=example",
+        kind: "url",
       },
     ],
     defaultSubject: "Your NGK Tours sign-in code",
@@ -110,7 +115,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     description: "Secure link / code to reset a staff or customer password.",
     variables: [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
-      { key: "reset_url", label: "Reset URL", sample: "https://ngktours.com/reset?token=abc" },
+      {
+        key: "reset_url",
+        label: "Reset URL",
+        sample: "https://ngktours.com/reset?token=abc",
+        kind: "url",
+      },
       { key: "expires_minutes", label: "Expiry minutes", sample: "30" },
     ],
     defaultSubject: "Reset your NGK Tours password",
@@ -156,6 +166,33 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
   },
   {
     category: "otp_security",
+    templateKey: "b2b_agent_registration_existing",
+    name: "B2B Agent — Registration Attempt (Existing Account)",
+    description:
+      "Notice sent when someone starts B2B registration with an email that already has an NGK account. No OTP is included (anti-enumeration).",
+    variables: [
+      { key: "agent_name", label: "Name from form", sample: "Sara Agency" },
+      {
+        key: "login_url",
+        label: "Login URL",
+        sample: "https://ngktours.com/login",
+        kind: "url",
+      },
+      { key: "support_email", label: "Support email", sample: "info@ngktours.com" },
+    ],
+    defaultSubject: "NGK Tours registration request for your email",
+    defaultHtml: wrapEmailHtml(
+      "Registration request",
+      `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Hi {{agent_name}},</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Someone started a B2B agent registration using this email address. An NGK Tours account is already associated with it, so no new registration code was issued.</p>
+       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">If this was you, <a href="{{login_url}}" style="color:#0b3a6e;font-weight:600;">sign in</a> instead. If your application is still waiting for approval, an NGK admin will email you when it is activated.</p>
+       <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">If you did not request this, you can ignore this message. Questions? Contact {{support_email}}.</p>`,
+    ),
+    defaultText:
+      "Hi {{agent_name}},\n\nSomeone started a B2B agent registration using this email. An NGK Tours account is already associated with it, so no new registration code was issued.\n\nIf this was you, sign in: {{login_url}}\nIf your application is still waiting for approval, an NGK admin will email you when it is activated.\n\nIf you did not request this, ignore this message.\nSupport: {{support_email}}",
+  },
+  {
+    category: "otp_security",
     templateKey: "b2b_agent_registration_received",
     name: "B2B Agent — Registration Received",
     description: "Confirmation to the agent after OTP verification; pending admin review.",
@@ -182,7 +219,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     variables: [
       { key: "agent_name", label: "Agent name", sample: "Sara Agency" },
       { key: "agent_email", label: "Agent email", sample: "sara@agency.example" },
-      { key: "login_url", label: "Login URL", sample: "https://ngktours.com/login" },
+      {
+        key: "login_url",
+        label: "Login URL",
+        sample: "https://ngktours.com/login",
+        kind: "url",
+      },
       { key: "approver_name", label: "Approver name", sample: "NGK Admin" },
       { key: "support_email", label: "Support email", sample: "info@ngktours.com" },
     ],
@@ -229,7 +271,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       { key: "company_name", label: "Company name", sample: "Desert Trails LLC" },
       { key: "phone_display", label: "Phone", sample: "+971 501234567" },
       { key: "registered_at", label: "Registered at", sample: "6 Apr 2026, 15:30 GST" },
-      { key: "users_url", label: "CMS users URL", sample: "https://ngktours.com/cmsadmin/dashboard/users" },
+      {
+        key: "users_url",
+        label: "CMS users URL",
+        sample: "https://ngktours.com/cmsadmin/dashboard/users",
+        kind: "url",
+      },
     ],
     defaultSubject: "[Ops] New B2B agent registration · {{agent_email}}",
     defaultHtml: wrapEmailHtml(
@@ -252,7 +299,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       { key: "approver_name", label: "Approver name", sample: "NGK Admin" },
       { key: "approver_email", label: "Approver email", sample: "admin@ngktours.com" },
       { key: "approved_at", label: "Approved at", sample: "6 Apr 2026, 16:05 GST" },
-      { key: "users_url", label: "CMS users URL", sample: "https://ngktours.com/cmsadmin/dashboard/users" },
+      {
+        key: "users_url",
+        label: "CMS users URL",
+        sample: "https://ngktours.com/cmsadmin/dashboard/users",
+        kind: "url",
+      },
     ],
     defaultSubject: "[Ops] B2B agent approved · {{agent_email}}",
     defaultHtml: wrapEmailHtml(
@@ -362,7 +414,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
       { key: "document_type", label: "Document type", sample: "Passport" },
       { key: "issue_reason", label: "Issue reason", sample: "Image is blurry" },
-      { key: "upload_url", label: "Upload URL", sample: "https://ngktours.com/visa/upload" },
+      {
+        key: "upload_url",
+        label: "Upload URL",
+        sample: "https://ngktours.com/visa/upload",
+        kind: "url",
+      },
     ],
     defaultSubject: "Action needed: {{document_type}} for your visa application",
     defaultHtml: wrapEmailHtml(
@@ -442,7 +499,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     variables: [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
       { key: "product_name", label: "Product name", sample: "Dubai Desert Safari" },
-      { key: "review_url", label: "Review URL", sample: "https://ngktours.com/review/abc" },
+      {
+        key: "review_url",
+        label: "Review URL",
+        sample: "https://ngktours.com/review/abc",
+        kind: "url",
+      },
     ],
     defaultSubject: "How was {{product_name}}?",
     defaultHtml: wrapEmailHtml(
@@ -463,7 +525,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
       { key: "destination", label: "Destination", sample: "Dubai" },
       { key: "offer_title", label: "Offer title", sample: "Abu Dhabi Day Trip" },
-      { key: "offer_url", label: "Offer URL", sample: "https://ngktours.com/packages/abu-dhabi" },
+      {
+        key: "offer_url",
+        label: "Offer URL",
+        sample: "https://ngktours.com/packages/abu-dhabi",
+        kind: "url",
+      },
     ],
     defaultSubject: "More to explore in {{destination}}",
     defaultHtml: wrapEmailHtml(
@@ -483,7 +550,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     variables: [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
       { key: "campaign_title", label: "Campaign title", sample: "Summer Escape Sale" },
-      { key: "cta_url", label: "CTA URL", sample: "https://ngktours.com/deals" },
+      {
+        key: "cta_url",
+        label: "CTA URL",
+        sample: "https://ngktours.com/deals",
+        kind: "url",
+      },
     ],
     defaultSubject: "{{campaign_title}} · exclusive for you",
     defaultHtml: wrapEmailHtml(
@@ -503,7 +575,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
     variables: [
       { key: "guest_name", label: "Guest name", sample: "Alex Traveler" },
       { key: "product_name", label: "Product name", sample: "Dubai City Tour" },
-      { key: "cart_url", label: "Cart URL", sample: "https://ngktours.com/cart" },
+      {
+        key: "cart_url",
+        label: "Cart URL",
+        sample: "https://ngktours.com/cart",
+        kind: "url",
+      },
     ],
     defaultSubject: "Still interested in {{product_name}}?",
     defaultHtml: wrapEmailHtml(
@@ -543,7 +620,12 @@ export const EMAIL_TEMPLATE_CATALOG: EmailTemplateDefinition[] = [
       { key: "supplier_name", label: "Supplier name", sample: "Desert Trails LLC" },
       { key: "service_date", label: "Service date", sample: "18 Sep 2026" },
       { key: "pax_count", label: "Passenger count", sample: "12" },
-      { key: "manifest_url", label: "Manifest URL", sample: "https://ngktours.com/ops/manifest/1" },
+      {
+        key: "manifest_url",
+        label: "Manifest URL",
+        sample: "https://ngktours.com/ops/manifest/1",
+        kind: "url",
+      },
     ],
     defaultSubject: "Manifest ready · {{supplier_name}} · {{service_date}}",
     defaultHtml: wrapEmailHtml(
@@ -570,17 +652,6 @@ export function listTemplateDefinitionsForCategory(
   category: EmailCategory,
 ): EmailTemplateDefinition[] {
   return EMAIL_TEMPLATE_CATALOG.filter((item) => item.category === category);
-}
-
-export function renderTemplateString(
-  template: string,
-  variables: Record<string, string>,
-): string {
-  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key: string) => {
-    return Object.prototype.hasOwnProperty.call(variables, key)
-      ? variables[key]
-      : `{{${key}}}`;
-  });
 }
 
 export function buildSampleVariables(

@@ -3,6 +3,16 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, PublicTables } from "@/types/database.types";
 import {
+  classifySmtpTransportError,
+  SMTP_SANITIZER_FAILURE_MESSAGE,
+  smtpConnectionAuthRejectedMessage,
+  smtpConnectionClassifiedFailureMessage,
+  smtpConnectionHttpStatusMessage,
+  smtpConnectionSuccessMessage,
+  toSafeSmtpLastTestMessage,
+  toSafeSmtpSendTestMessage,
+} from "@/lib/email/smtp-error";
+import {
   createDefaultCategoryRouting,
   DEFAULT_SMTP_SETTINGS,
   EMAIL_CATEGORIES,
@@ -94,6 +104,7 @@ export function parseCategoryRouting(
 }
 
 function mapProviderSettings(
+  provider: SmtpProvider,
   enabled: boolean,
   fromEmail: string,
   fromName: string,
@@ -114,7 +125,11 @@ function mapProviderSettings(
     maskedApiKey: maskSecret(secret ?? ""),
     lastTestAt,
     lastTestOk,
-    lastTestMessage,
+    lastTestMessage: toSafeSmtpLastTestMessage(
+      provider,
+      lastTestOk,
+      lastTestMessage,
+    ),
   };
 }
 
@@ -125,6 +140,7 @@ function mapRow(row: SmtpRow): SmtpSettings {
 
   return {
     resend: mapProviderSettings(
+      "resend",
       row.resend_enabled,
       row.resend_from_email,
       row.resend_from_name,
@@ -136,6 +152,7 @@ function mapRow(row: SmtpRow): SmtpSettings {
       row.resend_last_test_message,
     ),
     postmark: mapProviderSettings(
+      "postmark",
       row.postmark_enabled,
       row.postmark_from_email,
       row.postmark_from_name,
@@ -379,20 +396,25 @@ export async function testResendConnection(
     });
 
     if (response.ok) {
-      return { ok: true, message: "Resend API key accepted." };
+      return { ok: true, message: smtpConnectionSuccessMessage("resend") };
     }
 
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, message: "Resend rejected the API key." };
+      return { ok: false, message: smtpConnectionAuthRejectedMessage("resend") };
     }
 
     return {
       ok: false,
-      message: `Resend responded with HTTP ${response.status}.`,
+      message: smtpConnectionHttpStatusMessage("resend", response.status),
     };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "Resend is unreachable.";
-    return { ok: false, message: detail };
+    return {
+      ok: false,
+      message: smtpConnectionClassifiedFailureMessage(
+        "resend",
+        classifySmtpTransportError(error),
+      ),
+    };
   }
 }
 
@@ -410,21 +432,28 @@ export async function testPostmarkConnection(
     });
 
     if (response.ok) {
-      return { ok: true, message: "Postmark server token accepted." };
+      return { ok: true, message: smtpConnectionSuccessMessage("postmark") };
     }
 
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, message: "Postmark rejected the server token." };
+      return {
+        ok: false,
+        message: smtpConnectionAuthRejectedMessage("postmark"),
+      };
     }
 
     return {
       ok: false,
-      message: `Postmark responded with HTTP ${response.status}.`,
+      message: smtpConnectionHttpStatusMessage("postmark", response.status),
     };
   } catch (error) {
-    const detail =
-      error instanceof Error ? error.message : "Postmark is unreachable.";
-    return { ok: false, message: detail };
+    return {
+      ok: false,
+      message: smtpConnectionClassifiedFailureMessage(
+        "postmark",
+        classifySmtpTransportError(error),
+      ),
+    };
   }
 }
 
@@ -460,6 +489,9 @@ export async function sendSmtpProviderTestEmail(
   input: SmtpProviderTestEmailInput,
 ): Promise<SmtpProviderTestEmailResult> {
   const { sendViaPostmark, sendViaResend } = await import("@/lib/email/providers");
+  const { sanitizeHtmlForTransport } = await import(
+    "@/lib/email/sanitize-html-for-transport"
+  );
   const providerLabel = input.provider === "resend" ? "Resend" : "Postmark";
   const subject = `NGK Tours · ${providerLabel} connection test`;
   const html = `<!DOCTYPE html>
@@ -481,10 +513,21 @@ export async function sendSmtpProviderTestEmail(
 </body>
 </html>`;
 
+  let transportHtml: string;
+  try {
+    transportHtml = sanitizeHtmlForTransport(html);
+  } catch {
+    return {
+      ok: false,
+      message: SMTP_SANITIZER_FAILURE_MESSAGE,
+      messageId: null,
+    };
+  }
+
   const payload = {
     to: input.to,
     subject,
-    html,
+    html: transportHtml,
     text: `${providerLabel} connection test from NGK Tours CMS. Sent at ${new Date().toISOString()}.`,
     fromEmail: input.fromEmail,
     fromName: input.fromName,
@@ -501,14 +544,19 @@ export async function sendSmtpProviderTestEmail(
   if (!result.ok) {
     return {
       ok: false,
-      message: result.error ?? `Failed to send test email via ${providerLabel}.`,
+      message: toSafeSmtpSendTestMessage(
+        input.provider,
+        false,
+        result.error,
+      ),
       messageId: null,
     };
   }
 
+  const successMessage = `Test email sent via ${providerLabel}${result.messageId ? ` (${result.messageId})` : ""}.`;
   return {
     ok: true,
-    message: `Test email sent via ${providerLabel}${result.messageId ? ` (${result.messageId})` : ""}.`,
+    message: toSafeSmtpSendTestMessage(input.provider, true, successMessage),
     messageId: result.messageId,
   };
 }

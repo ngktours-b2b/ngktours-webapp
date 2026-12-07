@@ -1,4 +1,5 @@
-import "server-only";
+import { validateEmailLinkUrl } from "@/lib/email/email-url-policy";
+import { escapeHtml, sanitizeEmailText } from "@/lib/email/html-text";
 
 /**
  * OTP email shaped for Gmail/Apple heuristics:
@@ -9,6 +10,8 @@ import "server-only";
  *
  * Gmail's native "Copy code" chip is not a published API and is often absent
  * for shared senders (e.g. onboarding@resend.dev) or new/low-volume domains.
+ *
+ * Guest name and verify URL are escaped / validated via the shared email renderer rules.
  */
 export function buildLoginOtpEmailContent(input: {
   guestName: string;
@@ -16,10 +19,16 @@ export function buildLoginOtpEmailContent(input: {
   expiresMinutes: number;
   verifyUrl: string;
 }): { subject: string; html: string; text: string } {
-  const guest = input.guestName || "there";
+  const guestText = sanitizeEmailText(input.guestName || "there");
+  const guestHtml = escapeHtml(guestText);
   const code = input.otpCode.replace(/\D/g, "").slice(0, 6);
-  const minutes = input.expiresMinutes;
-  const verifyUrl = input.verifyUrl;
+  const codeHtml = escapeHtml(code);
+  const minutes = String(input.expiresMinutes);
+  const minutesHtml = escapeHtml(minutes);
+
+  const validatedUrl = validateEmailLinkUrl(input.verifyUrl);
+  const verifyUrlText = validatedUrl ? sanitizeEmailText(validatedUrl) : "";
+  const verifyUrlHtml = validatedUrl ? escapeHtml(validatedUrl) : "";
 
   const subject = "Your NGK Tours sign-in code";
 
@@ -27,7 +36,7 @@ export function buildLoginOtpEmailContent(input: {
   // Put the code alone on its own line immediately after the cue phrase.
   const text = `NGK Tours
 
-Hi ${guest},
+Hi ${guestText},
 
 Your NGK Tours verification code is:
 
@@ -35,9 +44,20 @@ ${code}
 
 This code expires in ${minutes} minutes and can be used once.
 If you did not request it, you can safely ignore this email.
+${
+  verifyUrlText
+    ? `
+Having trouble copying? ${verifyUrlText}
+`
+    : ""
+}`;
 
-Having trouble copying? ${verifyUrl}
-`;
+  const copyLinkHtml = verifyUrlHtml
+    ? `<p style="margin:0;font-size:13px;color:#6b7280;">
+      Having trouble copying?
+      <a href="${verifyUrlHtml}" style="color:#2563eb;font-weight:700;text-decoration:underline;">Open copy page</a>
+    </p>`
+    : "";
 
   // Minimal HTML — one code as plain text digits (no letter-spacing).
   const html = `<!DOCTYPE html>
@@ -49,14 +69,11 @@ Having trouble copying? ${verifyUrl}
 </head>
 <body style="margin:0;padding:0;background:#ffffff;">
   <div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1f1f1f;max-width:560px;padding:24px;">
-    <p style="margin:0 0 16px;">Hi ${guest},</p>
+    <p style="margin:0 0 16px;">Hi ${guestHtml},</p>
     <p style="margin:0 0 8px;">Your NGK Tours verification code is:</p>
-    <p style="margin:12px 0 20px;font-size:28px;font-weight:700;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">${code}</p>
-    <p style="margin:0 0 20px;color:#4b5563;font-size:14px;">This code expires in ${minutes} minutes and can be used once. If you did not request it, you can safely ignore this email.</p>
-    <p style="margin:0;font-size:13px;color:#6b7280;">
-      Having trouble copying?
-      <a href="${verifyUrl}" style="color:#2563eb;font-weight:700;text-decoration:underline;">Open copy page</a>
-    </p>
+    <p style="margin:12px 0 20px;font-size:28px;font-weight:700;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">${codeHtml}</p>
+    <p style="margin:0 0 20px;color:#4b5563;font-size:14px;">This code expires in ${minutesHtml} minutes and can be used once. If you did not request it, you can safely ignore this email.</p>
+    ${copyLinkHtml}
   </div>
 </body>
 </html>`;

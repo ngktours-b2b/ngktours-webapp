@@ -1956,6 +1956,7 @@ VALUES
   ('cms.pages.manage', 'cms', 'cms', 'Manage CMS Pages', 'Create and update CMS landing and static pages.'),
   ('cms.content.manage', 'cms', 'cms', 'Manage CMS Content', 'Manage structured site content blocks and banners.'),
   ('cms.media.manage', 'cms', 'cms', 'Manage CMS Media', 'Upload, organize, and manage media assets.'),
+  ('cms.destinations.manage', 'cms', 'cms', 'Manage Destinations', 'Create, update, and delete CMS destination reference records used by media and catalog filters.'),
   ('cms.smtp.manage', 'cms', 'cms', 'Manage SMTP / Email', 'Configure Resend and Postmark credentials, default provider, and travel email category routing.'),
   ('cms.upstash.manage', 'cms', 'cms', 'Manage Upstash Redis', 'View Upstash Redis environment status and run connection tests for distributed rate limiting.'),
   ('cms.seo.manage', 'cms', 'cms', 'Manage SEO Metadata', 'Configure SEO metadata, canonical URLs, and OpenGraph tags.'),
@@ -1988,6 +1989,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('super_admin', 'cms.pages.manage'),
     ('super_admin', 'cms.content.manage'),
     ('super_admin', 'cms.media.manage'),
+    ('super_admin', 'cms.destinations.manage'),
     ('super_admin', 'cms.smtp.manage'),
     ('super_admin', 'cms.upstash.manage'),
     ('super_admin', 'cms.seo.manage'),
@@ -2001,7 +2003,7 @@ WITH desired_mappings (role_slug, permission_code) AS (
     ('super_admin', 'erp.reports.read'),
     ('super_admin', 'erp.records.manage'),
 
-    -- admin (excludes roles.manage and erp.records.manage)
+    -- admin (excludes roles.manage, erp.records.manage, and cms.destinations.manage)
     ('admin', 'dashboard.view'),
     ('admin', 'users.read'),
     ('admin', 'users.manage'),
@@ -4189,27 +4191,91 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.cms_destinations TO service_role;
 
 ALTER TABLE public.cms_destinations ENABLE ROW LEVEL SECURITY;
 
+-- Dedicated destination-management permission.
+-- Seeded for super_admin only — admin/content/media roles do NOT receive it
+-- automatically. Super admins may grant it explicitly via CMS RBAC.
+INSERT INTO public.permissions (code, module, portal, name, description)
+VALUES (
+  'cms.destinations.manage',
+  'cms',
+  'cms',
+  'Manage Destinations',
+  'Create, update, and delete CMS destination reference records used by media and catalog filters.'
+)
+ON CONFLICT (code) DO UPDATE
+  SET module = EXCLUDED.module,
+      portal = EXCLUDED.portal,
+      name = EXCLUDED.name,
+      description = EXCLUDED.description;
+
+WITH desired_destination_manage_mappings (role_slug, permission_code) AS (
+  VALUES
+    ('super_admin', 'cms.destinations.manage')
+)
+INSERT INTO public.role_permissions (role_id, permission_id, granted_by)
+SELECT r.id, p.id, NULL
+FROM desired_destination_manage_mappings dm
+INNER JOIN public.roles r ON r.slug = dm.role_slug
+INNER JOIN public.permissions p ON p.code = dm.permission_code
+ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- Public/storefront SELECT: active destinations only.
+-- Must NOT call privileged auth helpers — anon has no EXECUTE on them, and a
+-- combined OR expression can deny anonymous reads of active rows.
 DROP POLICY IF EXISTS cms_destinations_select_public ON public.cms_destinations;
 CREATE POLICY cms_destinations_select_public
   ON public.cms_destinations
   FOR SELECT
   TO anon, authenticated
-  USING (is_active = true OR public.current_user_has_permission('cms.media.manage') OR public.current_user_is_super_admin());
+  USING (is_active = true);
 
-DROP POLICY IF EXISTS cms_destinations_write_managers ON public.cms_destinations;
-CREATE POLICY cms_destinations_write_managers
+-- Destination managers / super-admins: read inactive destinations as well.
+DROP POLICY IF EXISTS cms_destinations_select_managers ON public.cms_destinations;
+CREATE POLICY cms_destinations_select_managers
   ON public.cms_destinations
-  FOR ALL
+  FOR SELECT
   TO authenticated
   USING (
     public.current_user_is_super_admin()
-    OR public.current_user_has_permission('cms.media.manage')
-    OR public.current_user_has_permission('cms.content.manage')
+    OR public.current_user_has_permission('cms.destinations.manage')
+  );
+
+-- Replace legacy FOR ALL write policy that incorrectly allowed cms.media.manage /
+-- cms.content.manage to mutate destinations.
+DROP POLICY IF EXISTS cms_destinations_write_managers ON public.cms_destinations;
+
+DROP POLICY IF EXISTS cms_destinations_insert_managers ON public.cms_destinations;
+CREATE POLICY cms_destinations_insert_managers
+  ON public.cms_destinations
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.destinations.manage')
+  );
+
+DROP POLICY IF EXISTS cms_destinations_update_managers ON public.cms_destinations;
+CREATE POLICY cms_destinations_update_managers
+  ON public.cms_destinations
+  FOR UPDATE
+  TO authenticated
+  USING (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.destinations.manage')
   )
   WITH CHECK (
     public.current_user_is_super_admin()
-    OR public.current_user_has_permission('cms.media.manage')
-    OR public.current_user_has_permission('cms.content.manage')
+    OR public.current_user_has_permission('cms.destinations.manage')
+  );
+
+DROP POLICY IF EXISTS cms_destinations_delete_managers ON public.cms_destinations;
+CREATE POLICY cms_destinations_delete_managers
+  ON public.cms_destinations
+  FOR DELETE
+  TO authenticated
+  USING (
+    public.current_user_is_super_admin()
+    OR public.current_user_has_permission('cms.destinations.manage')
   );
 
 -- ============================================================================
@@ -4255,7 +4321,7 @@ VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
 GRANT SELECT ON public.cms_media_storage_settings TO authenticated;
-GRANT UPDATE ON public.cms_media_storage_settings TO authenticated;
+REVOKE UPDATE ON public.cms_media_storage_settings FROM PUBLIC, anon, authenticated;
 GRANT SELECT, UPDATE ON public.cms_media_storage_settings TO service_role;
 
 ALTER TABLE public.cms_media_storage_settings ENABLE ROW LEVEL SECURITY;
@@ -4408,6 +4474,62 @@ CREATE TRIGGER cms_media_assets_set_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.set_updated_at();
 
+-- Same-transaction media mutation audit. Actor comes from auth.uid() only.
+CREATE OR REPLACE FUNCTION public.audit_cms_media_asset_changes()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.cms_media_assets%ROWTYPE;
+  v_action text;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    v_row := NEW;
+    v_action := 'cms.media.upload';
+  ELSIF TG_OP = 'UPDATE' THEN
+    v_row := NEW;
+    v_action := 'cms.media.update';
+  ELSIF TG_OP = 'DELETE' THEN
+    v_row := OLD;
+    v_action := 'cms.media.delete';
+  ELSE
+    RAISE EXCEPTION 'unsupported_media_audit_operation' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM public.internal_write_audit_log(
+    auth.uid(),
+    NULL,
+    v_action,
+    'cms_media_assets',
+    v_row.id::text,
+    pg_catalog.jsonb_build_object(
+      'object_key', v_row.object_key,
+      'category', v_row.category,
+      'status', v_row.status,
+      'mime_type', v_row.mime_type,
+      'file_size', v_row.file_size,
+      'operation', pg_catalog.lower(TG_OP)
+    )
+  );
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.audit_cms_media_asset_changes()
+FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS cms_media_assets_audit_changes ON public.cms_media_assets;
+CREATE TRIGGER cms_media_assets_audit_changes
+  AFTER INSERT OR UPDATE OR DELETE ON public.cms_media_assets
+  FOR EACH ROW
+  EXECUTE FUNCTION public.audit_cms_media_asset_changes();
+
 GRANT SELECT ON public.cms_media_assets TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.cms_media_assets TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.cms_media_assets TO service_role;
@@ -4539,9 +4661,11 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.admin_record_cms_media_connection_test(boolean, text);
+
 CREATE OR REPLACE FUNCTION public.admin_record_cms_media_connection_test(
-  p_ok boolean,
-  p_message text
+  p_actor_id uuid,
+  p_classification text
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -4550,34 +4674,89 @@ SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_media_storage_settings%ROWTYPE;
-  v_message text := pg_catalog.left(COALESCE(p_message, ''), 500);
-  v_actor_id uuid := auth.uid();
+  v_classification text := pg_catalog.lower(pg_catalog.btrim(COALESCE(p_classification, '')));
+  v_ok boolean;
+  v_message text;
   v_actor_email text;
+  v_authorized boolean := false;
 BEGIN
-  IF NOT (
-    public.current_user_is_super_admin()
-    OR public.current_user_has_permission('cms.media.manage')
-  ) THEN
+  IF p_actor_id IS NULL THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    INNER JOIN public.user_roles ur ON ur.user_id = p.id
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    WHERE p.id = p_actor_id
+      AND p.account_type = 'staff'
+      AND p.status = 'active'
+      AND r.slug = 'super_admin'
+      AND r.is_active = true
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    INNER JOIN public.user_roles ur ON ur.user_id = p.id
+    INNER JOIN public.roles r ON r.id = ur.role_id
+    INNER JOIN public.role_permissions rp ON rp.role_id = r.id
+    INNER JOIN public.permissions perm ON perm.id = rp.permission_id
+    WHERE p.id = p_actor_id
+      AND p.account_type = 'staff'
+      AND p.status = 'active'
+      AND r.is_active = true
+      AND perm.code = 'cms.media.manage'
+  )
+  INTO v_authorized;
+
+  IF NOT v_authorized THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_classification = 'connected' THEN
+    v_ok := true;
+    v_message := 'Connected to R2 bucket and public media domain is reachable.';
+  ELSIF v_classification = 'public_domain_unverified' THEN
+    v_ok := true;
+    v_message := 'Connected to R2 bucket. Public media domain could not be verified.';
+  ELSIF v_classification = 'missing_config' THEN
+    v_ok := false;
+    v_message := 'R2 is not fully configured.';
+  ELSIF v_classification = 'bucket_unreachable' THEN
+    v_ok := false;
+    v_message := 'Could not access the media storage bucket.';
+  ELSIF v_classification = 'unknown' THEN
+    v_ok := false;
+    v_message := 'Unable to complete the storage connection test.';
+  ELSE
+    RAISE EXCEPTION 'invalid_connection_test_classification' USING ERRCODE = '22023';
   END IF;
 
   UPDATE public.cms_media_storage_settings
   SET last_connection_test_at = pg_catalog.now(),
-      last_connection_test_ok = p_ok,
-      last_connection_test_message = NULLIF(v_message, ''),
-      updated_by = v_actor_id
+      last_connection_test_ok = v_ok,
+      last_connection_test_message = v_message,
+      updated_by = p_actor_id
   WHERE id = 1
   RETURNING * INTO v_row;
 
-  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = v_actor_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'media_storage_settings_missing' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = p_actor_id;
 
   PERFORM public.internal_write_audit_log(
-    v_actor_id,
+    p_actor_id,
     v_actor_email,
     'cms.media.storage_settings.connection_test',
     'cms_media_storage_settings',
     '1',
-    pg_catalog.jsonb_build_object('ok', p_ok, 'message', v_message)
+    pg_catalog.jsonb_build_object(
+      'ok', v_ok,
+      'classification', v_classification
+    )
   );
 
   RETURN pg_catalog.jsonb_build_object(
@@ -4610,67 +4789,19 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.admin_write_cms_media_audit_log(
-  p_action text,
-  p_resource_id text,
-  p_metadata jsonb DEFAULT '{}'::jsonb
-)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_actor_id uuid := auth.uid();
-  v_actor_email text;
-  v_action text := pg_catalog.btrim(COALESCE(p_action, ''));
-BEGIN
-  IF v_actor_id IS NULL THEN
-    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
-  END IF;
-
-  IF NOT (
-    public.current_user_is_super_admin()
-    OR public.current_user_has_permission('cms.media.manage')
-    OR public.current_user_has_permission('cms.content.manage')
-  ) THEN
-    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
-  END IF;
-
-  IF v_action NOT IN (
-    'cms.media.upload',
-    'cms.media.update',
-    'cms.media.delete',
-    'cms.media.replace'
-  ) THEN
-    RAISE EXCEPTION 'invalid_media_audit_action' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT p.email INTO v_actor_email FROM public.profiles p WHERE p.id = v_actor_id;
-
-  PERFORM public.internal_write_audit_log(
-    v_actor_id,
-    v_actor_email,
-    v_action,
-    'cms_media_assets',
-    NULLIF(pg_catalog.btrim(COALESCE(p_resource_id, '')), ''),
-    COALESCE(p_metadata, '{}'::jsonb)
-  );
-END;
-$$;
+-- Client-callable media audit RPC removed. cms_media_assets mutations are
+-- audited by public.audit_cms_media_asset_changes() in the same transaction.
+DROP FUNCTION IF EXISTS public.admin_write_cms_media_audit_log(text, text, jsonb);
 
 REVOKE ALL ON FUNCTION public.admin_update_cms_media_storage_settings(integer, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_update_cms_media_storage_settings(integer, text[]) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.admin_record_cms_media_connection_test(boolean, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.admin_record_cms_media_connection_test(boolean, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_record_cms_media_connection_test(uuid, text)
+FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_record_cms_media_connection_test(uuid, text) TO service_role;
 
 REVOKE ALL ON FUNCTION public.admin_touch_cms_media_last_upload() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_touch_cms_media_last_upload() TO authenticated;
-
-REVOKE ALL ON FUNCTION public.admin_write_cms_media_audit_log(text, text, jsonb)
-FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.admin_write_cms_media_audit_log(text, text, jsonb) TO authenticated;
 
 -- Phase 2 performance: aggregate media stats in PostgreSQL (authorized CMS managers).
 CREATE OR REPLACE FUNCTION public.admin_get_cms_media_library_stats()
@@ -4910,7 +5041,7 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_smtp_provider(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_smtp_settings%ROWTYPE;
@@ -5010,7 +5141,7 @@ CREATE OR REPLACE FUNCTION public.admin_assign_all_cms_smtp_categories(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_smtp_settings%ROWTYPE;
@@ -5093,7 +5224,7 @@ CREATE OR REPLACE FUNCTION public.admin_update_cms_smtp_category_routing(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_smtp_settings%ROWTYPE;
@@ -5196,7 +5327,7 @@ CREATE OR REPLACE FUNCTION public.admin_record_cms_smtp_connection_test(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_smtp_settings%ROWTYPE;
@@ -5358,7 +5489,7 @@ CREATE OR REPLACE FUNCTION public.admin_upsert_cms_email_template(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_row public.cms_email_templates%ROWTYPE;
@@ -5451,7 +5582,7 @@ CREATE OR REPLACE FUNCTION public.admin_reset_cms_email_template(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_category text := lower(btrim(coalesce(p_category, '')));

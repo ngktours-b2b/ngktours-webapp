@@ -16,6 +16,7 @@ import {
   enforceRateLimit,
   resetRateLimitClientsForTests,
   setUpstashErrorForTests,
+  setUpstashLimiterForTests,
 } from "@/lib/security/rate-limit-enforce";
 import type { VerifiedStaffContext } from "@/types/rbac";
 
@@ -357,8 +358,238 @@ describe("media mutation entry points wire distributed rate limiting", () => {
 
     const updateIdx = branding.indexOf("export async function updateBrandingSettingsAction");
     const permIdx = branding.indexOf("canManageBranding(", updateIdx);
-    const rateIdx = branding.indexOf('operation: "branding-upload"', permIdx);
+    const uploadRateIdx = branding.indexOf('operation: "branding-upload"', permIdx);
+    const clearRateIdx = branding.indexOf('operation: "branding-clear"', permIdx);
     assert.ok(permIdx > updateIdx);
-    assert.ok(rateIdx > permIdx);
+    assert.ok(uploadRateIdx > permIdx);
+    // Form reset/delete paths inside updateBrandingSettingsAction must also
+    // consume branding-clear (not only clearBrandingLogoSlotAction).
+    assert.ok(clearRateIdx > permIdx);
+    assert.match(branding, /hasLogoClear/);
+  });
+
+  it("covers all nine media mutation operations in policy and action wiring", () => {
+    const operations: MediaRateLimitOperation[] = [
+      "presign",
+      "confirm",
+      "update",
+      "delete",
+      "reorder",
+      "storage-settings",
+      "storage-test",
+      "branding-upload",
+      "branding-clear",
+    ];
+    assert.equal(Object.keys(MEDIA_RATE_LIMIT_POLICIES).length, 9);
+    for (const operation of operations) {
+      assert.ok(MEDIA_RATE_LIMIT_POLICIES[operation], operation);
+      const source =
+        operation.startsWith("branding")
+          ? branding
+          : operation.startsWith("storage")
+            ? storage
+            : gallery;
+      assert.match(source, new RegExp(`operation:\\s*"${operation}"`));
+    }
+  });
+});
+
+type SharedLimitBucket = {
+  count: number;
+  reset: number;
+};
+
+function installSharedUpstashLimiter(): Map<string, SharedLimitBucket> {
+  const buckets = new Map<string, SharedLimitBucket>();
+  let chain = Promise.resolve();
+
+  setUpstashLimiterForTests(async (key, limit, windowMs) => {
+    let release: () => void = () => undefined;
+    const previous = chain;
+    chain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+
+    try {
+      const now = Date.now();
+      const existing = buckets.get(key);
+      const bucket =
+        existing && existing.reset > now
+          ? existing
+          : { count: 0, reset: now + windowMs };
+      if (bucket.count >= limit) {
+        buckets.set(key, bucket);
+        return { success: false, reset: bucket.reset };
+      }
+      bucket.count += 1;
+      buckets.set(key, bucket);
+      return { success: true, reset: bucket.reset };
+    } finally {
+      release();
+    }
+  });
+
+  return buckets;
+}
+
+describe("distributed media rate limiting", () => {
+  it("allows requests under the configured Upstash limit then rejects", async () => {
+    clearUpstashEnv();
+    resetRateLimitClientsForTests();
+    installSharedUpstashLimiter();
+
+    const userId = `upstash-user-${Date.now()}-${Math.random()}`;
+    const first = await enforceRateLimit({
+      key: mediaRateLimitKey("storage-test", userId),
+      limit: 2,
+      windowMs: 60_000,
+      fallback: "deny",
+    });
+    const second = await enforceRateLimit({
+      key: mediaRateLimitKey("storage-test", userId),
+      limit: 2,
+      windowMs: 60_000,
+      fallback: "deny",
+    });
+    const third = await enforceRateLimit({
+      key: mediaRateLimitKey("storage-test", userId),
+      limit: 2,
+      windowMs: 60_000,
+      fallback: "deny",
+    });
+
+    assert.equal(first.allowed, true);
+    assert.equal(first.backend, "upstash");
+    assert.equal(second.allowed, true);
+    assert.equal(third.allowed, false);
+    assert.equal(third.backend, "upstash");
+    assert.ok(third.retryAfterMs > 0);
+  });
+
+  it("enforces a shared counter across concurrent requests", async () => {
+    clearUpstashEnv();
+    resetRateLimitClientsForTests();
+    const buckets = installSharedUpstashLimiter();
+    const userId = `concurrent-user-${Date.now()}-${Math.random()}`;
+    const key = mediaRateLimitKey("presign", userId);
+    const limit = 10;
+
+    const results = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        enforceRateLimit({
+          key,
+          limit,
+          windowMs: 60_000,
+          fallback: "deny",
+        }),
+      ),
+    );
+
+    const allowedCount = results.filter((result) => result.allowed).length;
+    const deniedCount = results.filter((result) => !result.allowed).length;
+    assert.equal(allowedCount, limit);
+    assert.equal(deniedCount, 15);
+    assert.equal(buckets.get(key)?.count, limit);
+    for (const result of results) {
+      assert.equal(result.backend, "upstash");
+    }
+  });
+
+  it("shares one Upstash counter between independent limiter callers", async () => {
+    clearUpstashEnv();
+    resetRateLimitClientsForTests();
+    installSharedUpstashLimiter();
+    const userId = `shared-instance-${Date.now()}-${Math.random()}`;
+    const policy = MEDIA_RATE_LIMIT_POLICIES.delete;
+    const key = mediaRateLimitKey("delete", userId);
+
+    const fromInstanceA = await enforceMediaRateLimit({
+      operation: "delete",
+      userId,
+    });
+    assert.equal(fromInstanceA.allowed, true);
+    assert.equal(fromInstanceA.backend, "upstash");
+
+    for (let i = 1; i < policy.limit; i += 1) {
+      const next = await enforceRateLimit({
+        key,
+        limit: policy.limit,
+        windowMs: policy.windowMs,
+        fallback: "deny",
+      });
+      assert.equal(next.allowed, true, `shared consume ${i + 1}`);
+      assert.equal(next.backend, "upstash");
+    }
+
+    const exhausted = await enforceMediaRateLimit({
+      operation: "delete",
+      userId,
+    });
+    assert.equal(exhausted.allowed, false);
+    assert.equal(exhausted.backend, "upstash");
+  });
+
+  it("fails closed when Upstash is unavailable and does not leak the error", async () => {
+    clearUpstashEnv();
+    resetRateLimitClientsForTests();
+    const env = process.env as { NODE_ENV?: string };
+    const previous = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    const secret = "UPSTASH_REDIS_REST_TOKEN=super-secret-token";
+
+    try {
+      setUpstashLimiterForTests(async () => {
+        throw new Error(`Redis REST failed: ${secret}`);
+      });
+
+      const result = await enforceMediaRateLimit({
+        operation: "confirm",
+        userId: `unavailable-${Date.now()}`,
+      });
+
+      assert.equal(result.allowed, false);
+      assert.equal(result.backend, "unavailable");
+      assert.equal(result.errorMessage, MEDIA_RATE_LIMIT_UNAVAILABLE_MESSAGE);
+      assert.equal(result.errorMessage.includes(secret), false);
+      assert.equal(result.errorMessage.toLowerCase().includes("redis"), false);
+      assert.equal(result.errorMessage.toLowerCase().includes("upstash"), false);
+    } finally {
+      if (previous === undefined) {
+        delete env.NODE_ENV;
+      } else {
+        env.NODE_ENV = previous;
+      }
+    }
+  });
+
+  it("fails closed on unexpected Upstash limiter results in production", async () => {
+    clearUpstashEnv();
+    resetRateLimitClientsForTests();
+    const env = process.env as { NODE_ENV?: string };
+    const previous = env.NODE_ENV;
+    env.NODE_ENV = "production";
+
+    try {
+      setUpstashLimiterForTests(async () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'success')");
+      });
+
+      const result = await enforceMediaRateLimit({
+        operation: "presign",
+        userId: `unexpected-${Date.now()}`,
+      });
+
+      assert.equal(result.allowed, false);
+      assert.equal(result.backend, "unavailable");
+      assert.equal(result.errorMessage, MEDIA_RATE_LIMIT_UNAVAILABLE_MESSAGE);
+      assert.equal(result.errorMessage.includes("TypeError"), false);
+    } finally {
+      if (previous === undefined) {
+        delete env.NODE_ENV;
+      } else {
+        env.NODE_ENV = previous;
+      }
+    }
   });
 });

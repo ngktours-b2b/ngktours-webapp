@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 /**
- * Static guards for Phase 4.1 Task 1 anonymous media RLS.
+ * Static guards for Phase 4.1 anonymous media / destination RLS.
  * Live Postgres RLS is not exercised here — apply database-ngk-patch.sql and
  * verify against Supabase separately.
  */
@@ -52,9 +52,16 @@ function canMutateMediaAsset(identity: AccessIdentity): boolean {
   return identity === "cms_staff_media" || identity === "super_admin";
 }
 
+function canSelectDestination(
+  identity: AccessIdentity,
+  isActive: boolean,
+): boolean {
+  if (isActive) return true;
+  // Inactive rows require destination managers / super admin (not media.manage).
+  return identity === "super_admin";
+}
+
 describe("cms_media_assets anonymous SELECT RLS (SQL definitions)", () => {
-  // Policies live in the consolidated full schema. Latest database-ngk-patch.sql
-  // is an incremental operator file and may cover unrelated deltas.
   const fullSchema = readSql("database-ngk.sql");
 
   it("database-ngk.sql: public ready policy uses status=ready only (no auth helpers)", () => {
@@ -108,6 +115,64 @@ describe("cms_media_assets anonymous SELECT RLS (SQL definitions)", () => {
     );
     assert.doesNotMatch(section, /GRANT EXECUTE ON FUNCTION[\s\S]*\bTO anon\b/);
   });
+
+  it("cms_media_storage_settings is not granted to anon", () => {
+    assert.doesNotMatch(
+      fullSchema,
+      /GRANT\s+SELECT\s+ON public\.cms_media_storage_settings TO anon/,
+    );
+    assert.match(
+      fullSchema,
+      /GRANT SELECT ON public\.cms_media_storage_settings TO authenticated;/,
+    );
+    assert.match(
+      fullSchema,
+      /REVOKE UPDATE ON public\.cms_media_storage_settings FROM PUBLIC, anon, authenticated;/,
+    );
+    assert.doesNotMatch(
+      fullSchema,
+      /GRANT UPDATE ON public\.cms_media_storage_settings TO authenticated;/,
+    );
+  });
+});
+
+describe("cms_destinations anonymous SELECT RLS (SQL definitions)", () => {
+  const fullSchema = readSql("database-ngk.sql");
+  const patch = readSql("database-ngk-patch.sql");
+
+  it("public active policy uses is_active=true only (no auth helpers)", () => {
+    const body = extractPolicyBody(fullSchema, "cms_destinations_select_public");
+    assert.match(body, /FOR SELECT/);
+    assert.match(body, /TO anon,\s*authenticated/);
+    assert.match(body, /USING\s*\(\s*is_active\s*=\s*true\s*\)/);
+    assert.doesNotMatch(body, /current_user_is_super_admin/);
+    assert.doesNotMatch(body, /current_user_has_permission/);
+  });
+
+  it("manager SELECT policy is authenticated-only with destinations.manage", () => {
+    const body = extractPolicyBody(fullSchema, "cms_destinations_select_managers");
+    assert.match(body, /TO authenticated/);
+    assert.doesNotMatch(body, /TO anon/);
+    assert.match(
+      body,
+      /current_user_has_permission\s*\(\s*'cms\.destinations\.manage'\s*\)/,
+    );
+    assert.doesNotMatch(body, /cms\.media\.manage/);
+    assert.doesNotMatch(body, /cms\.content\.manage/);
+  });
+
+  it("operator patch mirrors destination SELECT and mutation policies", () => {
+    const publicBody = extractPolicyBody(patch, "cms_destinations_select_public");
+    const managerBody = extractPolicyBody(patch, "cms_destinations_select_managers");
+    assert.match(publicBody, /USING\s*\(\s*is_active\s*=\s*true\s*\)/);
+    assert.doesNotMatch(publicBody, /current_user_has_permission/);
+    assert.match(managerBody, /TO authenticated/);
+    assert.match(managerBody, /cms\.destinations\.manage/);
+    assert.match(patch, /CREATE POLICY cms_destinations_insert_managers/);
+    assert.match(patch, /CREATE POLICY cms_destinations_update_managers/);
+    assert.match(patch, /CREATE POLICY cms_destinations_delete_managers/);
+    assert.doesNotMatch(patch, /CREATE POLICY cms_destinations_write_managers/);
+  });
 });
 
 describe("cms_media_assets expected SELECT access matrix", () => {
@@ -144,5 +209,29 @@ describe("cms_media_assets expected SELECT access matrix", () => {
     assert.equal(canMutateMediaAsset("cms_staff_unrelated"), false);
     assert.equal(canMutateMediaAsset("cms_staff_media"), true);
     assert.equal(canMutateMediaAsset("super_admin"), true);
+  });
+});
+
+describe("cms_destinations expected SELECT access matrix", () => {
+  it("allows every identity to read active destinations", () => {
+    for (const identity of [
+      "anon",
+      "authenticated_customer",
+      "b2b_agent",
+      "cms_staff_media",
+      "cms_staff_unrelated",
+      "super_admin",
+    ] as const) {
+      assert.equal(canSelectDestination(identity, true), true, identity);
+    }
+  });
+
+  it("denies non-destination-managers from inactive destinations", () => {
+    assert.equal(canSelectDestination("anon", false), false);
+    assert.equal(canSelectDestination("authenticated_customer", false), false);
+    assert.equal(canSelectDestination("b2b_agent", false), false);
+    assert.equal(canSelectDestination("cms_staff_unrelated", false), false);
+    assert.equal(canSelectDestination("cms_staff_media", false), false);
+    assert.equal(canSelectDestination("super_admin", false), true);
   });
 });

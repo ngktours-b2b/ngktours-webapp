@@ -7,9 +7,16 @@ import {
   loadMediaLibraryStats,
   loadMediaStorageSettings,
 } from "@/lib/cms/media";
-import { canManageMediaStorageSettings } from "@/lib/media/permissions";
+import {
+  canManageMediaStorageSettings,
+  canRecordMediaStorageConnectionTest,
+} from "@/lib/media/permissions";
 import { enforceMediaRateLimit } from "@/lib/media/rate-limit";
-import { testR2Connection } from "@/lib/media/r2-service";
+import {
+  mediaStorageConnectionMessage,
+  testR2Connection,
+} from "@/lib/media/r2-service";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { mapSafeAdminError } from "@/lib/validation/cms";
 import {
@@ -119,7 +126,7 @@ export async function testMediaStorageConnectionAction(): Promise<StorageSetting
   const supabase = await createSupabaseServerClient();
   const staff = await getVerifiedCmsContext(supabase);
 
-  if (!canManageMediaStorageSettings(staff)) {
+  if (!canRecordMediaStorageConnectionTest(staff)) {
     return {
       ok: false,
       message: null,
@@ -140,11 +147,33 @@ export async function testMediaStorageConnectionAction(): Promise<StorageSetting
   }
 
   const result = await testR2Connection();
+  const classification = result.classification;
+  const safeMessage = mediaStorageConnectionMessage(classification);
 
-  await supabase.rpc("admin_record_cms_media_connection_test", {
-    p_ok: result.ok,
-    p_message: result.ok ? result.message : result.message,
-  });
+  try {
+    const admin = createSupabaseAdminClient();
+    const { error: recordError } = await admin.rpc(
+      "admin_record_cms_media_connection_test",
+      {
+        p_actor_id: staff!.userId,
+        p_classification: classification,
+      },
+    );
+
+    if (recordError) {
+      return {
+        ok: false,
+        message: null,
+        error: "Unable to record the storage connection test.",
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      message: null,
+      error: "Unable to record the storage connection test.",
+    };
+  }
 
   const [{ settings }, { stats }] = await Promise.all([
     loadMediaStorageSettings(supabase),
@@ -157,7 +186,7 @@ export async function testMediaStorageConnectionAction(): Promise<StorageSetting
     return {
       ok: false,
       message: null,
-      error: result.message,
+      error: safeMessage,
       settings,
       envStatus: getMediaStorageEnvStatus(),
       stats,
@@ -166,7 +195,7 @@ export async function testMediaStorageConnectionAction(): Promise<StorageSetting
 
   return {
     ok: true,
-    message: result.message,
+    message: safeMessage,
     error: null,
     settings,
     envStatus: getMediaStorageEnvStatus(),

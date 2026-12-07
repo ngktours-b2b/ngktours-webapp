@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
+import { connection } from "next/server";
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import "./globals.css";
 
@@ -25,7 +26,16 @@ export const metadata: Metadata = {
   description: BRAND_TAGLINE,
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+// Nonce-based CSP requires request-time HTML. Allow this layout to block rather
+// than fail Cache Components prerender validation when awaiting `connection()`.
+export const instant = false;
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Per-request CSP nonces (src/proxy.ts) require request-time rendering so
+  // Next.js can stamp the nonce onto framework scripts. Static shells / PPR
+  // cannot carry a fresh nonce — see Next.js CSP guide.
+  await connection();
+
   return (
     <html lang="en" className={`${inter.variable} ${ibmPlexArabic.variable} h-full antialiased`}>
       <head>

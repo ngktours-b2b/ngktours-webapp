@@ -17,8 +17,14 @@ import {
   readB2bRegistrationChallenge,
   resendB2bRegistrationOtp,
   startB2bRegistrationOtp,
+  startSuppressedB2bRegistrationOtp,
   verifyB2bRegistrationOtp,
 } from "@/lib/auth/b2b-registration-otp";
+import {
+  B2B_REGISTRATION_GENERIC_COMPLETE_ERROR,
+  buildPublicB2bRegistrationOtpStart,
+  resolveB2bRegistrationStartMode,
+} from "@/lib/auth/b2b-registration-policy";
 import { sendB2bAgentRegistrationCompleteEmails } from "@/lib/email/b2b-agent-emails";
 import {
   authRateLimitMessage,
@@ -27,7 +33,6 @@ import {
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
-  mapSafeAdminError,
   parseCompanyName,
   parseEmail,
   parseFullName,
@@ -221,43 +226,44 @@ export async function registerStorefrontAgentAction(
     return registerFormState({ error: authRateLimitMessage(emailRate.retryAfterMs) });
   }
 
+  const draft = {
+    fullName: fullNameRes.data,
+    companyName: companyRes.data,
+    phoneCountryCode: phoneCodeRes.data,
+    phoneNumber: phoneRes.data,
+    email: emailRes.data,
+  };
+
+  // Existence check is server-only. Public response must be identical for
+  // new and existing emails (anti-enumeration).
   const adminClient = createSupabaseAdminClient();
   const { data: existingProfile } = await adminClient
     .from("profiles")
     .select("id")
     .eq("email", emailRes.data)
     .maybeSingle();
-  if (existingProfile) {
-    return registerFormState({
-      error: "An account with this email already exists. Please sign in instead.",
-    });
-  }
 
-  const started = await startB2bRegistrationOtp({
-    fullName: fullNameRes.data,
-    companyName: companyRes.data,
-    phoneCountryCode: phoneCodeRes.data,
-    phoneNumber: phoneRes.data,
-    email: emailRes.data,
-  });
+  const startMode = resolveB2bRegistrationStartMode(Boolean(existingProfile));
+  const started =
+    startMode === "suppress_existing"
+      ? await startSuppressedB2bRegistrationOtp(draft)
+      : await startB2bRegistrationOtp(draft);
 
   if (!started.ok) {
     return registerFormState({ error: started.error });
   }
 
-  return registerFormState({
-    step: "otp",
-    email: started.email,
-    fullName: fullNameRes.data,
-    companyName: companyRes.data,
-    phoneCountryCode: phoneCodeRes.data,
-    phoneNumber: phoneRes.data,
-    setupRevealCode: started.setupRevealCode,
-    emailDelivered: started.emailDelivered,
-    message: started.emailDelivered
-      ? `We sent a 6-digit code to ${started.email}.`
-      : "Email delivery is not configured yet. Use the setup code below.",
-  });
+  return registerFormState(
+    buildPublicB2bRegistrationOtpStart({
+      email: started.email,
+      fullName: draft.fullName,
+      companyName: draft.companyName,
+      phoneCountryCode: draft.phoneCountryCode,
+      phoneNumber: draft.phoneNumber,
+      emailDelivered: started.emailDelivered,
+      setupRevealCode: started.setupRevealCode,
+    }),
+  );
 }
 
 function otpStepFromChallenge(
@@ -320,6 +326,20 @@ export async function verifyStorefrontRegisterOtpAction(
 
   const draft = verified.draft;
   const adminClient = createSupabaseAdminClient();
+
+  // Race / orphan-auth defense: never create a second account, and never
+  // surface uniqueness errors that would confirm the email exists.
+  const { data: existingAfterOtp } = await adminClient
+    .from("profiles")
+    .select("id")
+    .eq("email", draft.email)
+    .maybeSingle();
+  if (existingAfterOtp) {
+    return registerFormState({
+      error: B2B_REGISTRATION_GENERIC_COMPLETE_ERROR,
+    });
+  }
+
   const temporaryPassword = generateTemporaryAgentPassword();
 
   const { data: createdAuth, error: authError } = await adminClient.auth.admin.createUser({
@@ -336,7 +356,7 @@ export async function verifyStorefrontRegisterOtpAction(
 
   if (authError || !createdAuth.user) {
     return registerFormState({
-      error: mapSafeAdminError(authError, "Unable to create your account. Please try again."),
+      error: B2B_REGISTRATION_GENERIC_COMPLETE_ERROR,
     });
   }
 
@@ -352,10 +372,7 @@ export async function verifyStorefrontRegisterOtpAction(
   if (rpcError) {
     await adminClient.auth.admin.deleteUser(newUserId);
     return registerFormState({
-      error: mapSafeAdminError(
-        rpcError,
-        "Unable to complete registration. Please contact NGK support.",
-      ),
+      error: B2B_REGISTRATION_GENERIC_COMPLETE_ERROR,
     });
   }
 
@@ -416,18 +433,21 @@ export async function resendStorefrontRegisterOtpAction(
   }
 
   const refreshed = await readB2bRegistrationChallenge();
-  return otpStepFromChallenge({
+  const publicStart = buildPublicB2bRegistrationOtpStart({
     email: resent.email,
-    fullName: refreshed?.fullName ?? existing?.fullName ?? null,
-    companyName: refreshed?.companyName ?? existing?.companyName ?? null,
+    fullName: refreshed?.fullName ?? existing?.fullName ?? "",
+    companyName: refreshed?.companyName ?? existing?.companyName ?? "",
     phoneCountryCode:
-      refreshed?.phoneCountryCode ?? existing?.phoneCountryCode ?? null,
-    phoneNumber: refreshed?.phoneNumber ?? existing?.phoneNumber ?? null,
-    setupRevealCode: resent.setupRevealCode,
+      refreshed?.phoneCountryCode ?? existing?.phoneCountryCode ?? "",
+    phoneNumber: refreshed?.phoneNumber ?? existing?.phoneNumber ?? "",
     emailDelivered: resent.emailDelivered,
+    setupRevealCode: resent.setupRevealCode,
+  });
+  return otpStepFromChallenge({
+    ...publicStart,
     message: resent.emailDelivered
       ? `A new code was sent to ${resent.email}.`
-      : "Email delivery is not configured yet. Use the setup code below.",
+      : publicStart.message,
   });
 }
 

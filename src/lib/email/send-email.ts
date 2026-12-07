@@ -7,7 +7,7 @@ import {
   type SmtpRuntimeConfig,
 } from "@/lib/cms/smtp";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { renderTemplateString } from "@/types/email-templates";
+import { buildOutboundEmailContent } from "@/lib/email/outbound-content";
 import {
   normalizeEmailCategory,
   resolveCategoryProvider,
@@ -31,6 +31,12 @@ export type SendEmailInput = {
   subject?: string;
   html?: string;
   text?: string;
+  /**
+   * When true, subject/html/text are already final (escaped/validated).
+   * Skips a second interpolation pass. Callers must never set this with
+   * unescaped templates that still contain `{{variables}}`.
+   */
+  contentAlreadyRendered?: boolean;
   replyTo?: string;
   fromEmail?: string;
   fromName?: string;
@@ -96,7 +102,14 @@ async function resolveContent(
   | { ok: true; subject: string; html: string; text?: string }
   | { ok: false; error: string }
 > {
-  if (input.templateKey) {
+  let loadedTemplate: {
+    subject: string;
+    htmlBody: string;
+    textBody: string;
+    isActive: boolean;
+  } | null = null;
+
+  if (input.templateKey && !input.contentAlreadyRendered) {
     const admin = createSupabaseAdminClient();
     const template = await loadEmailTemplate(admin, category, input.templateKey);
     if (!template) {
@@ -105,43 +118,23 @@ async function resolveContent(
         error: `Unknown template ${category}/${input.templateKey}.`,
       };
     }
-    if (!template.isActive) {
-      return {
-        ok: false,
-        error: `Template ${category}/${input.templateKey} is inactive.`,
-      };
-    }
-    const vars = input.variables ?? {};
-    return {
-      ok: true,
-      subject: input.subject?.trim()
-        ? renderTemplateString(input.subject, vars)
-        : renderTemplateString(template.subject, vars),
-      html: input.html?.trim()
-        ? renderTemplateString(input.html, vars)
-        : renderTemplateString(template.htmlBody, vars),
-      text: input.text?.trim()
-        ? renderTemplateString(input.text, vars)
-        : template.textBody
-          ? renderTemplateString(template.textBody, vars)
-          : undefined,
+    loadedTemplate = {
+      subject: template.subject,
+      htmlBody: template.htmlBody,
+      textBody: template.textBody,
+      isActive: template.isActive,
     };
   }
 
-  if (!input.subject?.trim() || !input.html?.trim()) {
-    return {
-      ok: false,
-      error: "Provide subject + html, or a templateKey.",
-    };
-  }
-
-  const vars = input.variables ?? {};
-  return {
-    ok: true,
-    subject: renderTemplateString(input.subject, vars),
-    html: renderTemplateString(input.html, vars),
-    text: input.text ? renderTemplateString(input.text, vars) : undefined,
-  };
+  return buildOutboundEmailContent({
+    templateKey: input.templateKey,
+    variables: input.variables,
+    subject: input.subject,
+    html: input.html,
+    text: input.text,
+    contentAlreadyRendered: input.contentAlreadyRendered,
+    loadedTemplate,
+  });
 }
 
 async function dispatchToProvider(

@@ -4,12 +4,17 @@ import { randomBytes, randomInt } from "node:crypto";
 import { cookies } from "next/headers";
 import { Redis } from "@upstash/redis";
 import {
+  canCompleteB2bRegistrationFromChallenge,
+  parseAuthoritativeB2bChallenge,
+} from "@/lib/auth/b2b-registration-policy";
+import {
   generateOtpCode,
   hashOtpCode,
   otpCodesEqual,
 } from "@/lib/auth/login-mfa-crypto";
 import { readSmtpEnvFallback } from "@/lib/cms/smtp";
 import { sendViaPostmark, sendViaResend } from "@/lib/email/providers";
+import { renderEmailContent } from "@/lib/email/render-template";
 import { sendEmail } from "@/lib/email/send-email";
 import { getTemplateDefinition } from "@/types/email-templates";
 
@@ -31,6 +36,12 @@ export type B2bRegistrationChallenge = B2bRegistrationDraft & {
   createdAt: number;
   emailDelivered: boolean;
   setupRevealCode?: string;
+  /**
+   * When true, the email already had an account at start time.
+   * Challenge exists only so the public OTP UX matches new registrations;
+   * verification must never succeed or create/modify accounts.
+   */
+  suppressed?: boolean;
 };
 
 type ChallengeCookiePayload = {
@@ -133,14 +144,7 @@ export async function readB2bRegistrationChallenge(): Promise<B2bRegistrationCha
   if (!payload) return null;
 
   const fromKv = await kvGet(challengeKey(payload.id));
-  if (fromKv) {
-    try {
-      return JSON.parse(fromKv) as B2bRegistrationChallenge;
-    } catch {
-      return payload.record;
-    }
-  }
-  return payload.record;
+  return parseAuthoritativeB2bChallenge(fromKv);
 }
 
 async function persistChallenge(
@@ -149,6 +153,101 @@ async function persistChallenge(
 ): Promise<void> {
   await kvSet(challengeKey(id), JSON.stringify(record), B2B_REG_OTP_TTL_SECONDS);
   await writeChallengeCookie({ id, record });
+}
+
+function siteBaseUrl(): string {
+  return (
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
+    "http://localhost:3000"
+  );
+}
+
+async function sendExistingRegistrationNotice(input: {
+  email: string;
+  fullName: string;
+}): Promise<{ ok: boolean; emailDelivered: boolean; error?: string }> {
+  const supportEmail =
+    process.env.NGK_ADMIN_NOTIFY_EMAIL?.trim() || "info@ngktours.com";
+  const variables = {
+    agent_name: input.fullName,
+    login_url: `${siteBaseUrl()}/login`,
+    support_email: supportEmail,
+  };
+
+  const definition = getTemplateDefinition(
+    "otp_security",
+    "b2b_agent_registration_existing",
+  );
+  const rendered = renderEmailContent(
+    {
+      subject:
+        definition?.defaultSubject ??
+        "NGK Tours registration request for your email",
+      html:
+        definition?.defaultHtml ??
+        `<p>Hi {{agent_name}},</p><p>Someone started a B2B registration with this email. An account already exists, so no new code was issued. Sign in at {{login_url}}.</p>`,
+      text:
+        definition?.defaultText ??
+        `Hi {{agent_name}},\n\nSomeone started a B2B registration with this email. An account already exists, so no new code was issued.\nSign in: {{login_url}}`,
+    },
+    variables,
+  );
+  const { subject, html, text } = rendered;
+
+  const env = readSmtpEnvFallback();
+
+  if (env.resendApiKey && env.resendFromEmail) {
+    const direct = await sendViaResend(env.resendApiKey, {
+      to: input.email,
+      subject,
+      html,
+      text,
+      fromEmail: env.resendFromEmail,
+      fromName: env.resendFromName,
+      replyTo: env.resendReplyTo || undefined,
+      tags: ["otp_security", "b2b_agent_registration_existing"],
+    });
+    if (direct.ok) return { ok: true, emailDelivered: true };
+  }
+
+  if (env.postmarkServerToken && env.postmarkFromEmail) {
+    const direct = await sendViaPostmark(env.postmarkServerToken, {
+      to: input.email,
+      subject,
+      html,
+      text,
+      fromEmail: env.postmarkFromEmail,
+      fromName: env.postmarkFromName,
+      replyTo: env.postmarkReplyTo || undefined,
+      messageStream: env.postmarkMessageStream,
+      tags: ["otp_security", "b2b_agent_registration_existing"],
+    });
+    if (direct.ok) return { ok: true, emailDelivered: true };
+  }
+
+  const result = await sendEmail({
+    category: "otp_security",
+    templateKey: "b2b_agent_registration_existing",
+    to: input.email,
+    variables,
+  });
+  if (result.ok) return { ok: true, emailDelivered: true };
+
+  const fallback = await sendEmail({
+    category: "otp_security",
+    to: input.email,
+    subject,
+    html,
+    text,
+    contentAlreadyRendered: true,
+  });
+  if (fallback.ok) return { ok: true, emailDelivered: true };
+
+  return {
+    ok: false,
+    emailDelivered: false,
+    error: fallback.error ?? result.error ?? "Unable to send registration notice.",
+  };
 }
 
 async function sendRegistrationOtpEmail(input: {
@@ -165,22 +264,20 @@ async function sendRegistrationOtpEmail(input: {
 
   const env = readSmtpEnvFallback();
   const definition = getTemplateDefinition("otp_security", "b2b_agent_registration_otp");
-  const subject =
-    definition?.defaultSubject ?? "Your NGK Tours B2B registration code";
-  const html =
-    definition?.defaultHtml.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key: string) =>
-      Object.prototype.hasOwnProperty.call(variables, key)
-        ? variables[key as keyof typeof variables]
-        : `{{${key}}}`,
-    ) ??
-    `<p>Hi ${input.fullName},</p><p>Your registration code is <strong>${input.code}</strong>. It expires in ${expiresMinutes} minutes.</p>`;
-  const text =
-    definition?.defaultText.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key: string) =>
-      Object.prototype.hasOwnProperty.call(variables, key)
-        ? variables[key as keyof typeof variables]
-        : `{{${key}}}`,
-    ) ??
-    `Hi ${input.fullName},\n\nYour registration code is ${input.code}. It expires in ${expiresMinutes} minutes.`;
+  const rendered = renderEmailContent(
+    {
+      subject:
+        definition?.defaultSubject ?? "Your NGK Tours B2B registration code",
+      html:
+        definition?.defaultHtml ??
+        `<p>Hi {{agent_name}},</p><p>Your registration code is <strong>{{otp_code}}</strong>. It expires in {{expires_minutes}} minutes.</p>`,
+      text:
+        definition?.defaultText ??
+        `Hi {{agent_name}},\n\nYour registration code is {{otp_code}}. It expires in {{expires_minutes}} minutes.`,
+    },
+    variables,
+  );
+  const { subject, html, text } = rendered;
 
   if (env.resendApiKey && env.resendFromEmail) {
     const direct = await sendViaResend(env.resendApiKey, {
@@ -225,6 +322,7 @@ async function sendRegistrationOtpEmail(input: {
     subject,
     html,
     text,
+    contentAlreadyRendered: true,
   });
   if (fallback.ok) return { ok: true, emailDelivered: true };
 
@@ -282,6 +380,63 @@ export async function startB2bRegistrationOtp(
   };
 }
 
+/**
+ * Anti-enumeration path for emails that already have an NGK profile.
+ * Creates a real challenge cookie/KV record that can never verify successfully,
+ * and emails an existing-account notice (no OTP) so delivery work is similar
+ * to the new-registration path.
+ */
+export async function startSuppressedB2bRegistrationOtp(
+  draft: B2bRegistrationDraft,
+): Promise<
+  | {
+      ok: true;
+      email: string;
+      emailDelivered: boolean;
+      setupRevealCode: null;
+    }
+  | { ok: false; error: string }
+> {
+  const noticed = await sendExistingRegistrationNotice({
+    email: draft.email,
+    fullName: draft.fullName,
+  });
+
+  // Match issue_otp production behaviour: if mail cannot be delivered, fail
+  // the same way so SMTP outages do not become an existence oracle.
+  const allowLocalContinue =
+    process.env.NODE_ENV !== "production" && !noticed.emailDelivered;
+  if (!noticed.ok && !allowLocalContinue) {
+    return {
+      ok: false,
+      error:
+        noticed.error ??
+        "Unable to send verification code. Please try again or contact NGK support.",
+    };
+  }
+
+  const id = randomBytes(16).toString("hex");
+  // Unrelated random hash — no code is ever emailed or revealed.
+  const decoyCode = generateOtpCode();
+  const record: B2bRegistrationChallenge = {
+    ...draft,
+    codeHash: hashOtpCode(decoyCode),
+    attempts: 0,
+    createdAt: Date.now(),
+    // Always claim delivery publicly so the client shape matches a delivered OTP.
+    emailDelivered: true,
+    suppressed: true,
+  };
+  await persistChallenge(id, record);
+
+  return {
+    ok: true,
+    email: draft.email,
+    emailDelivered: true,
+    setupRevealCode: null,
+  };
+}
+
 export async function resendB2bRegistrationOtp(): Promise<
   | {
       ok: true;
@@ -300,6 +455,40 @@ export async function resendB2bRegistrationOtp(): Promise<
   const raw = jar.get(B2B_REG_CHALLENGE_COOKIE)?.value;
   const payload = raw ? decodePayload(raw) : null;
   const id = payload?.id ?? randomBytes(16).toString("hex");
+
+  if (existing.suppressed) {
+    const noticed = await sendExistingRegistrationNotice({
+      email: existing.email,
+      fullName: existing.fullName,
+    });
+    const allowLocalContinue =
+      process.env.NODE_ENV !== "production" && !noticed.emailDelivered;
+    if (!noticed.ok && !allowLocalContinue) {
+      return {
+        ok: false,
+        error: noticed.error ?? "Unable to resend verification code.",
+      };
+    }
+
+    const decoyCode = generateOtpCode();
+    const record: B2bRegistrationChallenge = {
+      ...existing,
+      codeHash: hashOtpCode(decoyCode),
+      attempts: 0,
+      createdAt: Date.now(),
+      emailDelivered: true,
+      suppressed: true,
+      setupRevealCode: undefined,
+    };
+    await persistChallenge(id, record);
+
+    return {
+      ok: true,
+      email: existing.email,
+      emailDelivered: true,
+      setupRevealCode: null,
+    };
+  }
 
   const code = generateOtpCode();
   const emailed = await sendRegistrationOtpEmail({
@@ -323,6 +512,7 @@ export async function resendB2bRegistrationOtp(): Promise<
     createdAt: Date.now(),
     emailDelivered: emailed.emailDelivered,
     setupRevealCode: allowReveal ? code : undefined,
+    suppressed: false,
   };
   await persistChallenge(id, record);
 
@@ -350,15 +540,13 @@ export async function verifyB2bRegistrationOtp(
     return { ok: false, error: "Registration session is invalid. Please start again." };
   }
 
-  const record =
-    (await kvGet(challengeKey(payload.id)).then((v) => {
-      if (!v) return payload.record;
-      try {
-        return JSON.parse(v) as B2bRegistrationChallenge;
-      } catch {
-        return payload.record;
-      }
-    })) ?? payload.record;
+  const record = parseAuthoritativeB2bChallenge(
+    await kvGet(challengeKey(payload.id)),
+  );
+  if (!record) {
+    await clearB2bRegistrationChallenge();
+    return { ok: false, error: "Registration session expired. Please start again." };
+  }
 
   if (Date.now() - record.createdAt > B2B_REG_OTP_TTL_SECONDS * 1000) {
     await clearB2bRegistrationChallenge();
@@ -368,6 +556,18 @@ export async function verifyB2bRegistrationOtp(
   if (record.attempts >= B2B_REG_MAX_ATTEMPTS) {
     await clearB2bRegistrationChallenge();
     return { ok: false, error: "Too many incorrect attempts. Please start again." };
+  }
+
+  // Suppressed challenges must never complete registration, even if the
+  // decoy hash were somehow guessed.
+  if (!canCompleteB2bRegistrationFromChallenge(record)) {
+    const updated = { ...record, attempts: record.attempts + 1 };
+    if (updated.attempts >= B2B_REG_MAX_ATTEMPTS) {
+      await clearB2bRegistrationChallenge();
+      return { ok: false, error: "Too many incorrect attempts. Please start again." };
+    }
+    await persistChallenge(payload.id, updated);
+    return { ok: false, error: "Invalid verification code. Please try again." };
   }
 
   const normalized = otpCode.replace(/\D/g, "").slice(0, 6);

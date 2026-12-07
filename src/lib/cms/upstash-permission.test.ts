@@ -11,19 +11,15 @@ function readSql(relativePath: string): string {
 
 describe("cms.upstash.manage permission seeds", () => {
   const fullSchema = readSql("database-ngk.sql");
-  const patch = readSql("database-ngk-patch.sql");
 
-  for (const [label, sql] of [
-    ["database-ngk.sql", fullSchema],
-    ["database-ngk-patch.sql", patch],
-  ] as const) {
-    it(`${label} seeds cms.upstash.manage for super_admin and admin`, () => {
-      assert.match(sql, /'cms\.upstash\.manage'/);
-      assert.match(sql, /Manage Upstash Redis/);
-      assert.match(sql, /\('super_admin',\s*'cms\.upstash\.manage'\)/);
-      assert.match(sql, /\('admin',\s*'cms\.upstash\.manage'\)/);
-    });
-  }
+  // Latest database-ngk-patch.sql is incremental and may cover unrelated deltas
+  // (e.g. media RLS). Upstash permission remains seeded in the full schema.
+  it("database-ngk.sql seeds cms.upstash.manage for super_admin and admin", () => {
+    assert.match(fullSchema, /'cms\.upstash\.manage'/);
+    assert.match(fullSchema, /Manage Upstash Redis/);
+    assert.match(fullSchema, /\('super_admin',\s*'cms\.upstash\.manage'\)/);
+    assert.match(fullSchema, /\('admin',\s*'cms\.upstash\.manage'\)/);
+  });
 
   it("TypeScript PERMISSION_CODES includes cms.upstash.manage", () => {
     const rbac = readFileSync(

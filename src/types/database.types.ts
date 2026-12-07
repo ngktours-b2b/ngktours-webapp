@@ -818,8 +818,8 @@ export type Database = {
       };
       admin_record_cms_media_connection_test: {
         Args: {
-          p_message: string;
-          p_ok: boolean;
+          p_actor_id: string;
+          p_classification: string;
         };
         Returns: Json;
       };
@@ -833,14 +833,6 @@ export type Database = {
       };
       admin_touch_cms_media_last_upload: {
         Args: Record<PropertyKey, never>;
-        Returns: undefined;
-      };
-      admin_write_cms_media_audit_log: {
-        Args: {
-          p_action: string;
-          p_metadata?: Json;
-          p_resource_id: string;
-        };
         Returns: undefined;
       };
       admin_get_cms_media_library_stats: {

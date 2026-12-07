@@ -41,3 +41,12 @@ export function canManageMediaStorageSettings(
   if (staff.roleSlugs.includes("admin") && canManageCmsMedia(staff)) return true;
   return staff.permissions.includes("cms.media.manage");
 }
+
+/** Matches admin_record_cms_media_connection_test: super admin or cms.media.manage. */
+export function canRecordMediaStorageConnectionTest(
+  staff: VerifiedStaffContext | null | undefined,
+): boolean {
+  if (!staff) return false;
+  if (staff.roleSlugs.includes("super_admin")) return true;
+  return staff.permissions.includes("cms.media.manage");
+}

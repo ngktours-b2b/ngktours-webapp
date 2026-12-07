@@ -3,6 +3,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import type { Database } from "@/types/database.types";
 
+export type UpdateSupabaseSessionOptions = {
+  /**
+   * Forwarded request headers for the Next.js render (must include CSP + x-nonce
+   * so framework scripts receive the per-request nonce).
+   */
+  requestHeaders?: Headers;
+};
+
 /**
  * Refreshes the Supabase auth session on incoming requests and synchronizes
  * updated cookies to both the forwarded request and outgoing response.
@@ -10,13 +18,20 @@ import type { Database } from "@/types/database.types";
  * Phase 1-2 scope: session refresh only — no login redirects, route blocking,
  * or admin authorization redirects are enforced in proxy yet.
  */
-export async function updateSupabaseSession(request: NextRequest): Promise<NextResponse> {
+export async function updateSupabaseSession(
+  request: NextRequest,
+  options: UpdateSupabaseSessionOptions = {},
+): Promise<NextResponse> {
+  const nextInit = options.requestHeaders
+    ? { request: { headers: options.requestHeaders } }
+    : { request };
+
   const env = getOptionalSupabasePublicEnv();
   if (!env) {
-    return NextResponse.next({ request });
+    return NextResponse.next(nextInit);
   }
 
-  let supabaseResponse = NextResponse.next({ request });
+  let supabaseResponse = NextResponse.next(nextInit);
 
   const supabase = createServerClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
     cookies: {
@@ -27,9 +42,9 @@ export async function updateSupabaseSession(request: NextRequest): Promise<NextR
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });
-        supabaseResponse = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) => {
-          supabaseResponse.cookies.set(name, value, options);
+        supabaseResponse = NextResponse.next(nextInit);
+        cookiesToSet.forEach(({ name, value, options: cookieOptions }) => {
+          supabaseResponse.cookies.set(name, value, cookieOptions);
         });
       },
     },

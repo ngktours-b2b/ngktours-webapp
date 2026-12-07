@@ -28,9 +28,21 @@ type SlidingWindowOptions = {
   fallback?: RateLimitFallbackMode;
 };
 
+type UpstashLimitResult = {
+  success: boolean;
+  reset: number;
+};
+
+type UpstashLimiterForTests = (
+  key: string,
+  limit: number,
+  windowMs: number,
+) => Promise<UpstashLimitResult>;
+
 let redisClient: Redis | null | undefined;
 const upstashLimiters = new Map<string, Ratelimit>();
 let upstashErrorForTests: Error | null = null;
+let upstashLimiterForTests: UpstashLimiterForTests | null = null;
 
 function getUpstashRedis(): Redis | null {
   if (redisClient !== undefined) {
@@ -94,6 +106,29 @@ function unavailableResult(): RateLimitResult {
   };
 }
 
+async function consumeUpstashLimit(
+  options: SlidingWindowOptions,
+): Promise<UpstashLimitResult> {
+  if (upstashErrorForTests) {
+    throw upstashErrorForTests;
+  }
+
+  if (upstashLimiterForTests) {
+    return upstashLimiterForTests(options.key, options.limit, options.windowMs);
+  }
+
+  const limiter = getUpstashLimiter(options.limit, options.windowMs);
+  if (!limiter) {
+    throw new Error("Upstash limiter is not configured");
+  }
+
+  return limiter.limit(options.key);
+}
+
+function hasDistributedLimiter(): boolean {
+  return Boolean(upstashLimiterForTests) || getUpstashRedis() !== null;
+}
+
 /**
  * Sliding-window rate limit.
  * Uses Upstash Redis when `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` are set.
@@ -104,14 +139,10 @@ export async function enforceRateLimit(
   options: SlidingWindowOptions,
 ): Promise<RateLimitResult> {
   const fallback: RateLimitFallbackMode = options.fallback ?? "memory";
-  const limiter = getUpstashLimiter(options.limit, options.windowMs);
 
-  if (limiter) {
+  if (hasDistributedLimiter()) {
     try {
-      if (upstashErrorForTests) {
-        throw upstashErrorForTests;
-      }
-      const result = await limiter.limit(options.key);
+      const result = await consumeUpstashLimit(options);
       const retryAfterMs = result.success
         ? 0
         : Math.max(0, result.reset - Date.now());
@@ -140,12 +171,24 @@ export function resetRateLimitClientsForTests(): void {
   redisClient = undefined;
   upstashLimiters.clear();
   upstashErrorForTests = null;
+  upstashLimiterForTests = null;
 }
 
 /**
- * Forces the next Upstash `limit()` path to throw (still requires Upstash env).
+ * Forces the next Upstash `limit()` path to throw (still requires Upstash env
+ * unless a test limiter is installed).
  * For automated tests only — never use in application code.
  */
 export function setUpstashErrorForTests(error: Error | null): void {
   upstashErrorForTests = error;
+}
+
+/**
+ * Replaces the live Upstash `limit()` implementation with an in-process stand-in.
+ * For automated tests only — never use in application code.
+ */
+export function setUpstashLimiterForTests(
+  limiter: UpstashLimiterForTests | null,
+): void {
+  upstashLimiterForTests = limiter;
 }

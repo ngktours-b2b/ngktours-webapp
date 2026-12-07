@@ -1,5 +1,10 @@
 import "server-only";
 
+import {
+  classifySmtpTransportError,
+  smtpSendClassifiedFailureMessage,
+  smtpSendHttpFailureMessage,
+} from "@/lib/email/smtp-error";
 import type { SmtpProvider } from "@/types/smtp";
 
 export type OutboundEmailPayload = {
@@ -65,8 +70,6 @@ export async function sendViaResend(
 
     const json = (await response.json().catch(() => null)) as {
       id?: string;
-      message?: string;
-      name?: string;
     } | null;
 
     if (!response.ok) {
@@ -74,7 +77,7 @@ export async function sendViaResend(
         ok: false,
         provider: "resend",
         messageId: null,
-        error: json?.message || json?.name || `Resend HTTP ${response.status}`,
+        error: smtpSendHttpFailureMessage("resend", response.status),
       };
     }
 
@@ -89,7 +92,10 @@ export async function sendViaResend(
       ok: false,
       provider: "resend",
       messageId: null,
-      error: error instanceof Error ? error.message : "Resend send failed.",
+      error: smtpSendClassifiedFailureMessage(
+        "resend",
+        classifySmtpTransportError(error),
+      ),
     };
   }
 }
@@ -124,8 +130,6 @@ export async function sendViaPostmark(
 
     const json = (await response.json().catch(() => null)) as {
       MessageID?: string;
-      Message?: string;
-      ErrorCode?: number;
     } | null;
 
     if (!response.ok) {
@@ -133,7 +137,7 @@ export async function sendViaPostmark(
         ok: false,
         provider: "postmark",
         messageId: null,
-        error: json?.Message || `Postmark HTTP ${response.status}`,
+        error: smtpSendHttpFailureMessage("postmark", response.status),
       };
     }
 
@@ -148,7 +152,10 @@ export async function sendViaPostmark(
       ok: false,
       provider: "postmark",
       messageId: null,
-      error: error instanceof Error ? error.message : "Postmark send failed.",
+      error: smtpSendClassifiedFailureMessage(
+        "postmark",
+        classifySmtpTransportError(error),
+      ),
     };
   }
 }

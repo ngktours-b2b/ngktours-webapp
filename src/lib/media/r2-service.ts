@@ -22,6 +22,51 @@ export type R2ServiceError = {
   message: string;
 };
 
+export const MEDIA_STORAGE_CONNECTION_CLASSIFICATIONS = [
+  "connected",
+  "missing_config",
+  "bucket_unreachable",
+  "public_domain_unverified",
+  "unknown",
+] as const;
+
+export type MediaStorageConnectionClassification =
+  (typeof MEDIA_STORAGE_CONNECTION_CLASSIFICATIONS)[number];
+
+const MEDIA_STORAGE_CONNECTION_MESSAGES: Record<
+  MediaStorageConnectionClassification,
+  string
+> = {
+  connected: "Connected to R2 bucket and public media domain is reachable.",
+  missing_config: "R2 is not fully configured.",
+  bucket_unreachable: "Could not access the media storage bucket.",
+  public_domain_unverified:
+    "Connected to R2 bucket. Public media domain could not be verified.",
+  unknown: "Unable to complete the storage connection test.",
+};
+
+export function isMediaStorageConnectionClassification(
+  value: string,
+): value is MediaStorageConnectionClassification {
+  return (MEDIA_STORAGE_CONNECTION_CLASSIFICATIONS as readonly string[]).includes(
+    value,
+  );
+}
+
+export function mediaStorageConnectionMessage(
+  classification: MediaStorageConnectionClassification,
+): string {
+  return MEDIA_STORAGE_CONNECTION_MESSAGES[classification];
+}
+
+export function mediaStorageConnectionOk(
+  classification: MediaStorageConnectionClassification,
+): boolean {
+  return (
+    classification === "connected" || classification === "public_domain_unverified"
+  );
+}
+
 function fail(code: string, message: string): R2ServiceError {
   return { ok: false, code, message };
 }
@@ -29,56 +74,65 @@ function fail(code: string, message: string): R2ServiceError {
 export async function testR2Connection(): Promise<
   | {
       ok: true;
-      bucketName: string;
-      endpoint: string;
-      publicUrl: string;
+      classification: MediaStorageConnectionClassification;
       message: string;
     }
-  | R2ServiceError
+  | (R2ServiceError & { classification: MediaStorageConnectionClassification })
 > {
-  const configured = getConfiguredR2();
-  if (!configured.ok) {
-    return fail(
-      "missing_config",
-      `R2 is not fully configured. Missing: ${configured.missing.join(", ")}.`,
-    );
-  }
-
-  const { client, config } = configured;
-
   try {
-    await client.send(new HeadBucketCommand({ Bucket: config.bucketName }));
-  } catch (error) {
-    const detail =
-      error instanceof Error ? error.message : "Unable to reach the R2 bucket.";
-    return fail(
-      "bucket_unreachable",
-      `Could not access bucket "${config.bucketName}". ${detail}`,
-    );
-  }
+    const configured = getConfiguredR2();
+    if (!configured.ok) {
+      return {
+        ok: false,
+        code: "missing_config",
+        classification: "missing_config",
+        message: mediaStorageConnectionMessage("missing_config"),
+      };
+    }
 
-  let publicDomainOk = false;
-  try {
-    const response = await fetch(config.publicUrl, {
-      method: "HEAD",
-      redirect: "follow",
-      signal: AbortSignal.timeout(8000),
-    });
-    // Any HTTP response (including 404) proves DNS/TLS reachability of the media domain.
-    publicDomainOk = response.status > 0;
+    const { client, config } = configured;
+
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: config.bucketName }));
+    } catch {
+      return {
+        ok: false,
+        code: "bucket_unreachable",
+        classification: "bucket_unreachable",
+        message: mediaStorageConnectionMessage("bucket_unreachable"),
+      };
+    }
+
+    let publicDomainOk = false;
+    try {
+      const response = await fetch(config.publicUrl, {
+        method: "HEAD",
+        redirect: "follow",
+        signal: AbortSignal.timeout(8000),
+      });
+      // Any HTTP response (including 404) proves DNS/TLS reachability of the media domain.
+      publicDomainOk = response.status > 0;
+    } catch {
+      publicDomainOk = false;
+    }
+
+    const classification: MediaStorageConnectionClassification = publicDomainOk
+      ? "connected"
+      : "public_domain_unverified";
+
+    return {
+      ok: true,
+      classification,
+      message: mediaStorageConnectionMessage(classification),
+    };
   } catch {
-    publicDomainOk = false;
+    return {
+      ok: false,
+      code: "unknown",
+      classification: "unknown",
+      message: mediaStorageConnectionMessage("unknown"),
+    };
   }
-
-  return {
-    ok: true,
-    bucketName: config.bucketName,
-    endpoint: config.endpoint,
-    publicUrl: config.publicUrl,
-    message: publicDomainOk
-      ? "Connected to R2 bucket and public media domain is reachable."
-      : "Connected to R2 bucket. Public media domain could not be verified via HEAD request (DNS/CORS/custom domain may still need Cloudflare setup).",
-  };
 }
 
 export async function createPresignedUploadUrl(options: {

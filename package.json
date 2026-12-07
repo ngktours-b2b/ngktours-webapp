@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import tsx --test src/**/*.test.ts",
+    "test": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test src/**/*.test.ts",
     "bootstrap:super-admin": "node --env-file=.env.local --import tsx scripts/bootstrap-super-admin.ts",
     "recover:super-admin": "node --env-file=.env.local --import tsx scripts/recover-super-admin.ts",
     "seed:cms-admin": "node --env-file=.env.local --import tsx scripts/seed-cms-admin.ts",
@@ -22,7 +22,9 @@
     "@upstash/redis": "^1.41.1",
     "next": "16.5.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "sanitize-html": "2.18.2",
+    "server-only": "0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
@@ -30,6 +32,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/sanitize-html": "2.16.2",
     "eslint": "^9",
     "eslint-config-next": "16.5.0",
     "pg": "^8.23.1",
