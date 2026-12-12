@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   clearMfaVerifiedState,
   createLoginOtpChallenge,
+  loadProfileMfaPolicy,
   markLoginOtpDelivery,
   markMfaVerified,
   requiresLoginOtp,
@@ -26,7 +27,8 @@ export type PasswordLoginMfaResult =
 
 /**
  * After a successful password auth + role gate, either mark MFA satisfied
- * or start an email OTP challenge (default).
+ * (strictly for explicitly authorized staff with mfa_bypass = true and an active
+ * staff/system role) or start an email OTP challenge (always mandatory for agents).
  */
 export async function completePasswordLoginWithMfa(options: {
   supabase: SupabaseClient<Database>;
@@ -37,17 +39,37 @@ export async function completePasswordLoginWithMfa(options: {
   portal: LoginPortal;
   nextPath: string;
 }): Promise<PasswordLoginMfaResult> {
-  const { data: profile } = await options.supabase
-    .from("profiles")
-    .select("mfa_enabled, mfa_bypass")
-    .eq("id", options.userId)
-    .maybeSingle();
+  // Cryptographically verify the exact access token against Supabase Auth
+  // before relying on its session_id or issuing MFA state.
+  const {
+    data: { user: verifiedUser },
+    error: userError,
+  } = await options.supabase.auth.getUser(options.accessToken);
 
-  const mfaEnabled = profile?.mfa_enabled ?? true;
-  const mfaBypass = profile?.mfa_bypass ?? false;
+  if (userError || !verifiedUser || verifiedUser.id !== options.userId) {
+    await clearMfaVerifiedState(options.userId, options.accessToken, {
+      supabase: options.supabase,
+    });
+    await options.supabase.auth.signOut();
+    return {
+      status: "mfa_email_failed",
+      error: "Unable to verify your sign-in session. Please sign in again.",
+    };
+  }
 
-  if (!requiresLoginOtp({ mfaEnabled, mfaBypass })) {
-    await markMfaVerified(options.userId, options.accessToken);
+  const policy = await loadProfileMfaPolicy(options.supabase, options.userId);
+
+  if (!requiresLoginOtp(policy)) {
+    const recorded = await markMfaVerified(options.userId, options.accessToken, {
+      method: "mfa_bypass",
+    });
+    if (!recorded.ok) {
+      await clearMfaVerifiedState(options.userId, options.accessToken, {
+        supabase: options.supabase,
+      });
+      await options.supabase.auth.signOut();
+      return { status: "mfa_email_failed", error: recorded.error };
+    }
     return { status: "authenticated" };
   }
 
@@ -66,8 +88,10 @@ export async function completePasswordLoginWithMfa(options: {
   });
 
   if (!emailed.ok) {
+    await clearMfaVerifiedState(options.userId, options.accessToken, {
+      supabase: options.supabase,
+    });
     await options.supabase.auth.signOut();
-    await clearMfaVerifiedState(options.userId, options.accessToken);
     return { status: "mfa_email_failed", error: emailed.error };
   }
 

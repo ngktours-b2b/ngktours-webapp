@@ -44,6 +44,43 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient<Datab
 export const getCachedSupabaseServerClient = cache(createSupabaseServerClient);
 
 /**
+ * Request-memoized Supabase Auth verification for Server Components.
+ * Verifies the exact access token with Supabase Auth (`getUser(accessToken)`)
+ * at most once per server request so MFA checks and CMS/storefront context
+ * loaders do not repeat identical HTTPS calls to Supabase Auth.
+ *
+ * Strictly request-scoped via React `cache()` — never shared across requests,
+ * users, or sessions. Independent Server Actions must continue verifying
+ * directly with their own request-scoped client.
+ */
+export const getCachedVerifiedAuthSession = cache(
+  async (): Promise<{
+    user: import("@supabase/supabase-js").User | null;
+    accessToken: string | null;
+  }> => {
+    const supabase = await getCachedSupabaseServerClient();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session?.access_token) {
+      return { user: null, accessToken: null };
+    }
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser(session.access_token);
+
+    if (userError || !user) {
+      return { user: null, accessToken: null };
+    }
+
+    return { user, accessToken: session.access_token };
+  },
+);
+
+/**
  * Same as createSupabaseServerClient(), but returns null when Supabase public env
  * is not configured or cannot be validated. Use on login/bootstrap pages so missing
  * or invalid Vercel env vars render a configuration message instead of crashing.

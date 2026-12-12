@@ -3,6 +3,7 @@ import "@/styles/common/booking/booking.css";
 
 import type { Metadata } from "next";
 import { TourBookingPageClient } from "@/components/tours/TourBookingPageClient";
+import { requireStorefrontPriceAccess } from "@/lib/auth/require-storefront-prices";
 
 export const metadata: Metadata = {
   title: "Tour booking",
@@ -15,5 +16,8 @@ type PageProps = {
 
 export default async function TourBookingPage({ params }: PageProps) {
   const { sessionId } = await params;
+  await requireStorefrontPriceAccess({
+    nextPath: `/tours/booking/${sessionId}`,
+  });
   return <TourBookingPageClient sessionId={sessionId} />;
 }

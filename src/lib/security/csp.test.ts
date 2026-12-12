@@ -102,9 +102,10 @@ describe("buildContentSecurityPolicy — production", () => {
     assert.equal(cspHasSource(csp, "img-src", "https:"), false);
   });
 
-  it("allows Material Symbols font CSS origins", () => {
-    assert.equal(cspHasSource(csp, "style-src", "https://fonts.googleapis.com"), true);
-    assert.equal(cspHasSource(csp, "font-src", "https://fonts.gstatic.com"), true);
+  it("serves all text and icon fonts from self without Google Fonts origins", () => {
+    assert.equal(cspHasSource(csp, "font-src", "'self'"), true);
+    assert.equal(cspHasSource(csp, "style-src", "https://fonts.googleapis.com"), false);
+    assert.equal(cspHasSource(csp, "font-src", "https://fonts.gstatic.com"), false);
   });
 });
 

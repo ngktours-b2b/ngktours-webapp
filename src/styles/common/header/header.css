@@ -174,7 +174,7 @@
   border:0;
   border-radius:var(--btn-border-radius,8px);
   background:transparent;
-  font-weight:600;
+  font-weight:var(--font-weight-nav, 500);
   line-height:1;
   white-space:nowrap;
   transition:background-color .2s ease,color .2s ease
@@ -190,7 +190,7 @@
   align-items:center;
   gap:7px;
   border:1px solid var(--hd-line);
-  font-weight:600;
+  font-weight:var(--font-weight-nav, 500);
   line-height:1;
   white-space:nowrap;
   color:inherit;
@@ -339,7 +339,7 @@
   border:0;
   border-radius:9px;
   background:transparent;
-  font-weight:500;
+  font-weight:var(--font-weight-nav, 500);
   line-height:1.25;
   color:#262626;
   text-align:start;
@@ -437,6 +437,16 @@
 .site-header.is-scrolled, .site-header.is-open {
   background: color-mix(in srgb, var(--header-background) 92%, transparent);
   box-shadow: 0 6px 28px rgba(15, 15, 26, 0.07);
+}
+
+/* Self-hosted subsetted Material Symbols Outlined (206 verified icons; opsz=24, wght=200..400, FILL=0..1, GRAD=0).
+ * font-display: block intentionally avoids raw ligature text flash while the ~65 KB WOFF2 loads. */
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 200 400;
+  font-display: block;
+  src: url("/fonts/material-symbols-outlined.woff2") format("woff2");
 }
 
 .material-symbols-outlined {

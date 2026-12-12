@@ -6,7 +6,9 @@ import { completePasswordLoginWithMfa } from "@/lib/auth/complete-password-login
 import {
   clearMfaVerifiedState,
   isMfaVerifiedForSession,
+  loadProfileMfaPolicy,
   requestClientIp,
+  requiresLoginOtp,
 } from "@/lib/auth/login-mfa";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { authRateLimitMessage, enforceRateLimit } from "@/lib/security/rate-limit";
@@ -115,9 +117,16 @@ export async function signOutCmsAction(): Promise<void> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  // Clear MFA/challenge cookies first, then end the Supabase session so the
-  // login page does not treat a lingering session as "OTP required".
-  await clearMfaVerifiedState(session?.user.id, session?.access_token);
+  const accessToken = session?.access_token;
+  const verifiedUser = accessToken
+    ? (await supabase.auth.getUser(accessToken)).data.user
+    : null;
+  // Clear MFA/challenge cookies and revoke DB MFA sessions first, then end the
+  // Supabase session so the login page does not treat a lingering session as "OTP required".
+  await clearMfaVerifiedState(verifiedUser?.id, accessToken, {
+    revokeAllSessions: true,
+    supabase,
+  });
   await supabase.auth.signOut({ scope: "global" });
   await clearMfaVerifiedState();
   revalidatePath("/cmsadmin");
@@ -134,31 +143,36 @@ export async function clearCmsHalfSessionAction(): Promise<void> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session?.user) {
+  const accessToken = session?.access_token;
+  if (!accessToken) {
     await clearMfaVerifiedState();
     return;
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("mfa_enabled, mfa_bypass")
-    .eq("id", session.user.id)
-    .maybeSingle();
+  const {
+    data: { user: verifiedUser },
+  } = await supabase.auth.getUser(accessToken);
+  if (!verifiedUser) {
+    await clearMfaVerifiedState();
+    return;
+  }
 
-  const mfaEnabled = profile?.mfa_enabled ?? true;
-  const mfaBypass = profile?.mfa_bypass ?? false;
-  if (mfaBypass || mfaEnabled === false) {
+  const policy = await loadProfileMfaPolicy(supabase, verifiedUser.id);
+  if (!requiresLoginOtp(policy)) {
     return;
   }
 
   // Only clear when MFA is still outstanding (do not sign out fully verified users).
   const verified = await isMfaVerifiedForSession(
-    session.user.id,
-    session.access_token,
+    verifiedUser.id,
+    accessToken,
   );
   if (verified) return;
 
-  await clearMfaVerifiedState(session.user.id, session.access_token);
+  await clearMfaVerifiedState(verifiedUser.id, accessToken, {
+    revokeAllSessions: true,
+    supabase,
+  });
   await supabase.auth.signOut({ scope: "global" });
   await clearMfaVerifiedState();
 }

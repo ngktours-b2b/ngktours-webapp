@@ -1,0 +1,5 @@
+Country Flag SVG Assets (4:3)
+=============================
+Source: flag-icons v7.7.0 (https://github.com/lipis/flag-icons)
+License: MIT License (see LICENSE-flag-icons.txt in this directory)
+Vendored as static same-origin SVG assets under public/flags/4x3/ for NGK Tours Global Items (Countries).

@@ -4,17 +4,20 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { signOutStorefrontAction } from "@/app/(public)/login/actions";
-import { currencies, languages, productLinks } from "@/data/mock/nav";
+import { productLinks } from "@/data/mock/nav";
 import { BrandLogo } from "@/components/branding/BrandLogo";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { useCart } from "@/components/cart/CartProvider";
 import { useStorefrontAuth } from "@/lib/auth/storefront-auth-context";
+import { useOptionalStorefrontPreferences } from "@/lib/auth/storefront-preferences-context";
 import {
   getStorefrontDashboardLabel,
   getStorefrontDashboardPath,
 } from "@/lib/auth/storefront-paths";
 import { DEFAULT_BRANDING } from "@/lib/brand";
+import { resolveStorefrontLocale } from "@/lib/i18n/locale-path";
 import type { BrandingSettings } from "@/types/branding";
+import { DEFAULT_FALLBACK_LANGUAGE_CODE } from "@/types/locales";
 import { useSiteChrome } from "./site-chrome-context";
 
 type SiteHeaderProps = {
@@ -89,6 +92,7 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const pathname = usePathname();
   const chrome = useSiteChrome();
+  const prefs = useOptionalStorefrontPreferences();
   const { count: cartCount } = useCart();
   const { user } = useStorefrontAuth();
   const signedIn = Boolean(user);
@@ -100,8 +104,38 @@ export function SiteHeader({
   const resolvedMobileSignIn = onMobileSignIn ?? chrome?.openMobileSignIn;
   const resolvedSignInHref = signInHref ?? chrome?.signInHref ?? "/login";
 
+  const languages = prefs?.languages ?? [];
+  const currencyOptions = prefs?.canViewPrices ? prefs.selectableCurrencies : [];
+  const preferencePending = Boolean(prefs?.isPreferencePending);
+  const pathResolved = resolveStorefrontLocale({
+    pathname,
+    defaultLocale: prefs?.defaultLanguageCode ?? DEFAULT_FALLBACK_LANGUAGE_CODE,
+    enabledLocales: languages.map((l) => l.code),
+  });
+  // URL is source of truth; during an in-flight switch prefer optimistic prefs.locale.
+  const activeLocale = preferencePending
+    ? (prefs?.locale ?? pathResolved.locale)
+    : pathResolved.locale;
+  const activeCurrencyCode = prefs?.currencyCode ?? "USD";
+  const activeLanguage =
+    languages.find((l) => l.code === activeLocale) ??
+    languages.find((l) => l.isDefault) ??
+    languages[0] ??
+    null;
+  const activeCurrency =
+    currencyOptions.find((c) => c.code === activeCurrencyCode) ??
+    currencyOptions[0] ??
+    null;
+  const showCurrencySwitcher = Boolean(prefs?.canViewPrices && currencyOptions.length > 0);
+  const showLanguageSwitcher = languages.length > 1;
+
+  const pathWithoutLocale = pathResolved.pathnameWithoutLocale;
+
   /** Overlay only on photo-hero pages so funnel content sits below the header. */
-  const overlay = pathname === "/" || pathname === "/tours" || pathname === "/transfers";
+  const overlay =
+    pathWithoutLocale === "/" ||
+    pathWithoutLocale === "/tours" ||
+    pathWithoutLocale === "/transfers";
   const scrolled = useSyncExternalStore(
     subscribeScroll,
     getScrolledSnapshot,
@@ -113,8 +147,6 @@ export function SiteHeader({
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [currency, setCurrency] = useState<(typeof currencies)[number]>(currencies[0]);
-  const [language, setLanguage] = useState<(typeof languages)[number]>(languages[0]);
   const [mobileSection, setMobileSection] = useState("");
   const menuId = useId();
   const menuBtnRef = useRef<HTMLButtonElement>(null);
@@ -258,75 +290,85 @@ export function SiteHeader({
 
         <div className="hd-side">
           <div className="hd-desktop hd-group">
-            <div className={`hd-drop ${currencyOpen ? "is-open" : ""}`} ref={currencyRef}>
-              <button
-                type="button"
-                className="hd-chip"
-                aria-expanded={currencyOpen}
-                onClick={() => {
-                  setCurrencyOpen((v) => !v);
-                  setLangOpen(false);
-                }}
-              >
-                <span>{currency.code}</span>
-                <MaterialIcon name="expand_more" className="hd-chevron !text-[18px]" />
-              </button>
-              <div className="hd-menu is-end" role="menu">
-                {currencies.map((c) => (
-                  <button
-                    key={c.code}
-                    type="button"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      setCurrency(c);
-                      setCurrencyOpen(false);
-                    }}
-                  >
-                    <span className="hd-menu-text">
-                      {c.code} — {c.label}
-                    </span>
-                    {currency.code === c.code && (
-                      <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
-                    )}
-                  </button>
-                ))}
+            {showCurrencySwitcher && activeCurrency ? (
+              <div className={`hd-drop ${currencyOpen ? "is-open" : ""}`} ref={currencyRef}>
+                <button
+                  type="button"
+                  className="hd-chip"
+                  aria-expanded={currencyOpen}
+                  aria-busy={preferencePending || undefined}
+                  disabled={preferencePending}
+                  onClick={() => {
+                    setCurrencyOpen((v) => !v);
+                    setLangOpen(false);
+                  }}
+                >
+                  <span>{activeCurrency.code}</span>
+                  <MaterialIcon name="expand_more" className="hd-chevron !text-[18px]" />
+                </button>
+                <div className="hd-menu is-end" role="menu">
+                  {currencyOptions.map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      className="hd-menu-item"
+                      role="menuitem"
+                      disabled={preferencePending}
+                      onClick={() => {
+                        prefs?.setCurrencyCode(c.code);
+                        setCurrencyOpen(false);
+                      }}
+                    >
+                      <span className="hd-menu-text">
+                        {c.code} — {c.name}
+                      </span>
+                      {activeCurrency.code === c.code ? (
+                        <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : null}
 
-            <div className={`hd-drop ${langOpen ? "is-open" : ""}`} ref={langRef}>
-              <button
-                type="button"
-                className="hd-chip"
-                aria-expanded={langOpen}
-                onClick={() => {
-                  setLangOpen((v) => !v);
-                  setCurrencyOpen(false);
-                }}
-              >
-                <span>{language.code.toUpperCase()}</span>
-                <MaterialIcon name="expand_more" className="hd-chevron !text-[18px]" />
-              </button>
-              <div className="hd-menu is-end" role="menu">
-                {languages.map((l) => (
-                  <button
-                    key={l.code}
-                    type="button"
-                    className="hd-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      setLanguage(l);
-                      setLangOpen(false);
-                    }}
-                  >
-                    <span className="hd-menu-text">{l.label}</span>
-                    {language.code === l.code && (
-                      <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
-                    )}
-                  </button>
-                ))}
+            {showLanguageSwitcher && activeLanguage ? (
+              <div className={`hd-drop ${langOpen ? "is-open" : ""}`} ref={langRef}>
+                <button
+                  type="button"
+                  className="hd-chip"
+                  aria-expanded={langOpen}
+                  aria-busy={preferencePending || undefined}
+                  disabled={preferencePending}
+                  onClick={() => {
+                    setLangOpen((v) => !v);
+                    setCurrencyOpen(false);
+                  }}
+                >
+                  <span>{activeLanguage.code.toUpperCase()}</span>
+                  <MaterialIcon name="expand_more" className="hd-chevron !text-[18px]" />
+                </button>
+                <div className="hd-menu is-end" role="menu">
+                  {languages.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      className="hd-menu-item"
+                      role="menuitem"
+                      disabled={preferencePending}
+                      onClick={() => {
+                        prefs?.setLocale(l.code);
+                        setLangOpen(false);
+                      }}
+                    >
+                      <span className="hd-menu-text">{l.nativeName || l.name}</span>
+                      {activeLanguage.code === l.code ? (
+                        <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
 
           {signedIn ? (
@@ -438,75 +480,91 @@ export function SiteHeader({
 
           <div className="hd-mobile-divider" />
 
-          <button
-            type="button"
-            className="hd-menu-item"
-            aria-expanded={mobileSection === "currency"}
-            onClick={() => setMobileSection((s) => (s === "currency" ? "" : "currency"))}
-          >
-            <MaterialIcon name="payments" className="!text-[20px]" />
-            <span className="hd-menu-text">Currency · {currency.code}</span>
-            <MaterialIcon
-              name="expand_more"
-              className={`hd-chevron !text-[20px] ${mobileSection === "currency" ? "rotate-180" : ""}`}
-            />
-          </button>
-          {mobileSection === "currency" && (
-            <div className="hd-mobile-sub">
-              {currencies.map((c) => (
-                <button
-                  key={c.code}
-                  type="button"
-                  className="hd-menu-item"
-                  onClick={() => {
-                    setCurrency(c);
-                    setMobileSection("");
-                  }}
-                >
-                  <span className="hd-menu-text">
-                    {c.code} — {c.label}
-                  </span>
-                  {currency.code === c.code && (
-                    <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+          {showCurrencySwitcher && activeCurrency ? (
+            <>
+              <button
+                type="button"
+                className="hd-menu-item"
+                aria-expanded={mobileSection === "currency"}
+                aria-busy={preferencePending || undefined}
+                disabled={preferencePending}
+                onClick={() => setMobileSection((s) => (s === "currency" ? "" : "currency"))}
+              >
+                <MaterialIcon name="payments" className="!text-[20px]" />
+                <span className="hd-menu-text">Currency · {activeCurrency.code}</span>
+                <MaterialIcon
+                  name="expand_more"
+                  className={`hd-chevron !text-[20px] ${mobileSection === "currency" ? "rotate-180" : ""}`}
+                />
+              </button>
+              {mobileSection === "currency" ? (
+                <div className="hd-mobile-sub">
+                  {currencyOptions.map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      className="hd-menu-item"
+                      disabled={preferencePending}
+                      onClick={() => {
+                        prefs?.setCurrencyCode(c.code);
+                        setMobileSection("");
+                      }}
+                    >
+                      <span className="hd-menu-text">
+                        {c.code} — {c.name}
+                      </span>
+                      {activeCurrency.code === c.code ? (
+                        <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
-          <button
-            type="button"
-            className="hd-menu-item"
-            aria-expanded={mobileSection === "language"}
-            onClick={() => setMobileSection((s) => (s === "language" ? "" : "language"))}
-          >
-            <MaterialIcon name="language" className="!text-[20px]" />
-            <span className="hd-menu-text">Language · {language.label}</span>
-            <MaterialIcon
-              name="expand_more"
-              className={`hd-chevron !text-[20px] ${mobileSection === "language" ? "rotate-180" : ""}`}
-            />
-          </button>
-          {mobileSection === "language" && (
-            <div className="hd-mobile-sub">
-              {languages.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  className="hd-menu-item"
-                  onClick={() => {
-                    setLanguage(l);
-                    setMobileSection("");
-                  }}
-                >
-                  <span className="hd-menu-text">{l.label}</span>
-                  {language.code === l.code && (
-                    <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+          {showLanguageSwitcher && activeLanguage ? (
+            <>
+              <button
+                type="button"
+                className="hd-menu-item"
+                aria-expanded={mobileSection === "language"}
+                aria-busy={preferencePending || undefined}
+                disabled={preferencePending}
+                onClick={() => setMobileSection((s) => (s === "language" ? "" : "language"))}
+              >
+                <MaterialIcon name="language" className="!text-[20px]" />
+                <span className="hd-menu-text">
+                  Language · {activeLanguage.nativeName || activeLanguage.name}
+                </span>
+                <MaterialIcon
+                  name="expand_more"
+                  className={`hd-chevron !text-[20px] ${mobileSection === "language" ? "rotate-180" : ""}`}
+                />
+              </button>
+              {mobileSection === "language" ? (
+                <div className="hd-mobile-sub">
+                  {languages.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      className="hd-menu-item"
+                      disabled={preferencePending}
+                      onClick={() => {
+                        prefs?.setLocale(l.code);
+                        setMobileSection("");
+                      }}
+                    >
+                      <span className="hd-menu-text">{l.nativeName || l.name}</span>
+                      {activeLanguage.code === l.code ? (
+                        <MaterialIcon name="check" className="!text-[18px] text-[var(--color-primary)]" />
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
           {signedIn ? (
             <>

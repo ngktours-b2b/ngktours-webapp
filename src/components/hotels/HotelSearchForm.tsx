@@ -5,8 +5,15 @@ import { useRouter } from "next/navigation";
 import { GuestPicker } from "@/components/home/search/GuestPicker";
 import { SearchSubmitButton } from "@/components/home/search/FieldBox";
 import { SearchDropdown, SearchField } from "@/components/home/search/SearchField";
+import { CountryFlag } from "@/components/ui/CountryFlag";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
+import { useGlobalCountries } from "@/lib/global-items/countries/global-countries-context";
+import {
+  filterGlobalCountries,
+  resolveCountryCode,
+  resolveCountryDisplayLabel,
+} from "@/lib/global-items/countries/helpers";
 import { buildHotelsSearchHref } from "@/lib/hotels/search-url";
 
 const cities = [
@@ -19,18 +26,6 @@ const cities = [
   "Istanbul",
   "London",
   "Paris",
-];
-
-const nationalities = [
-  "United Arab Emirates",
-  "Saudi Arabia",
-  "United Kingdom",
-  "United States",
-  "India",
-  "Pakistan",
-  "Egypt",
-  "Germany",
-  "France",
 ];
 
 type Props = {
@@ -53,6 +48,7 @@ export function HotelSearchForm({
   initialNationality = "",
 }: Props) {
   const router = useRouter();
+  const globalCountries = useGlobalCountries();
   const [dest, setDest] = useState(initialDestination);
   const [destOpen, setDestOpen] = useState(false);
   const [destQuery, setDestQuery] = useState("");
@@ -62,11 +58,27 @@ export function HotelSearchForm({
   const [rooms, setRooms] = useState(initialRooms);
   const [nationality, setNationality] = useState(initialNationality);
   const [natOpen, setNatOpen] = useState(false);
+  const [natQuery, setNatQuery] = useState("");
   const [loading, setLoading] = useState(false);
 
   const filtered = useMemo(
     () => cities.filter((c) => c.toLowerCase().includes(destQuery.toLowerCase())),
     [destQuery],
+  );
+
+  const filteredCountries = useMemo(
+    () => filterGlobalCountries(globalCountries, natQuery),
+    [globalCountries, natQuery],
+  );
+
+  const selectedNationalityCode = useMemo(
+    () => resolveCountryCode(nationality, globalCountries),
+    [nationality, globalCountries],
+  );
+
+  const nationalityDisplayText = useMemo(
+    () => resolveCountryDisplayLabel(nationality, globalCountries),
+    [nationality, globalCountries],
   );
 
   const closeAll = useCallback(() => {
@@ -167,29 +179,69 @@ export function HotelSearchForm({
         <SearchField
           label="Nationality"
           placeholder="Select nationality"
-          valueText={nationality}
+          valueText={nationalityDisplayText}
           open={natOpen}
           icon="public"
           onToggle={() => {
             closeAll();
             setNatOpen((v) => !v);
+            setNatQuery("");
           }}
         >
-          <SearchDropdown onClose={() => setNatOpen(false)}>
+          <SearchDropdown
+            onClose={() => {
+              setNatOpen(false);
+              setNatQuery("");
+            }}
+          >
+            <div className="px-3 pt-3 pb-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 focus-within:border-[#1570ef] transition-colors">
+                <MaterialIcon name="search" className="!text-[16px] text-slate-400 flex-shrink-0" />
+                <input
+                  autoFocus
+                  className="min-w-0 flex-1 outline-none text-sm bg-transparent"
+                  placeholder="Search country or code"
+                  value={natQuery}
+                  onChange={(e) => setNatQuery(e.target.value)}
+                />
+              </div>
+            </div>
             <div className="max-h-60 overflow-y-auto py-1">
-              {nationalities.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className="w-full px-3 py-2.5 text-start text-sm hover:bg-slate-50"
-                  onClick={() => {
-                    setNationality(n);
-                    setNatOpen(false);
-                  }}
-                >
-                  {n}
-                </button>
-              ))}
+              {filteredCountries.length > 0 ? (
+                filteredCountries.map((country) => {
+                  const active = selectedNationalityCode === country.codeAlpha2;
+                  return (
+                    <button
+                      key={country.codeAlpha2}
+                      type="button"
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-start text-sm hover:bg-slate-50 ${
+                        active ? "bg-blue-50 font-semibold text-blue-700" : "text-slate-700"
+                      }`}
+                      onClick={() => {
+                        setNationality(country.codeAlpha2);
+                        setNatOpen(false);
+                        setNatQuery("");
+                      }}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <CountryFlag
+                          codeAlpha2={country.codeAlpha2}
+                          flagAsset={country.flagAsset}
+                          size="sm"
+                        />
+                        <span className="truncate">{country.name}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                        {country.codeAlpha2}
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="px-3 py-3 text-center text-xs text-slate-400">
+                  No matching countries
+                </div>
+              )}
             </div>
           </SearchDropdown>
         </SearchField>

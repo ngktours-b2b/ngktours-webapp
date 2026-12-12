@@ -125,18 +125,11 @@ export function buildContentSecurityPolicy(options: CspBuildOptions): string {
     // Required for React inline styles; do not pair with a style nonce
     // (browsers ignore unsafe-inline when a style nonce is present).
     "'unsafe-inline'",
-    // Material Symbols stylesheet (next/font covers Inter + IBM Plex Arabic).
-    "https://fonts.googleapis.com",
   ];
 
   const imgSrc = ["'self'", "data:", "blob:", ...mediaOrigins];
   const mediaSrc = ["'self'", "data:", "blob:", ...mediaOrigins];
-  const fontSrc = [
-    "'self'",
-    "data:",
-    // Material Symbols glyph files.
-    "https://fonts.gstatic.com",
-  ];
+  const fontSrc = ["'self'", "data:"];
 
   const frameSrc = [
     "'self'",

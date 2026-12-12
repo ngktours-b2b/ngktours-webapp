@@ -83,7 +83,7 @@ describe("media storage connection-test authorization helper", () => {
 });
 
 describe("connection-test SQL recording RPC", () => {
-  for (const relativePath of ["database-ngk.sql", "database-ngk-patch.sql"]) {
+  for (const relativePath of ["database-ngk.sql"]) {
     it(`${relativePath} keeps a service-role-only recording RPC`, () => {
       const sql = readRepoFile(relativePath);
       assert.match(

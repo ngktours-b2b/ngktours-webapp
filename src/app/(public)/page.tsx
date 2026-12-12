@@ -10,32 +10,55 @@ import "@/styles/categories/blog/blog-post.css";
 import "@/styles/categories/blog/blog-feature.css";
 import "@/styles/pages/home/mobile-apps.css";
 
-import { HeroSection } from "@/components/home/HeroSection";
-import { FeaturedEsim } from "@/components/home/FeaturedEsim";
-import { FeaturedTourCards } from "@/components/home/FeaturedTourCards";
-import { FeaturedPackages } from "@/components/home/FeaturedPackages";
-import { FeaturedCars } from "@/components/home/FeaturedCars";
-import { FeaturedFlights } from "@/components/home/FeaturedFlights";
-import { FeaturedStays } from "@/components/home/FeaturedStays";
-import { FeaturedUmrah } from "@/components/home/FeaturedUmrah";
-import { FeaturedBlogs } from "@/components/home/FeaturedBlogs";
-import { SmartReads } from "@/components/home/SmartReads";
-import { MobileApps } from "@/components/home/MobileApps";
+import { PageSectionsRenderer } from "@/components/storefront/PageSectionsRenderer";
+import { defaultSectionsForSlug } from "@/lib/cms/pages/default-layouts";
+import {
+  loadCachedEnabledTourCategories,
+  loadCachedPublicDestinations,
+} from "@/lib/cms/pages/load-home-public-data";
+import { loadCachedPublishedPageLayout } from "@/lib/cms/pages/load-published-page";
+import { getDefaultSearchFilterConfig } from "@/lib/cms/search-filters/default-config";
+import { loadCachedPublishedSearchFilterSettings } from "@/lib/cms/search-filters/load-published-search-filters";
+import { getOptionalSupabasePublicEnv } from "@/lib/env";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const fallbackSections = defaultSectionsForSlug("home") ?? [];
+  const fallbackSearchFilters = getDefaultSearchFilterConfig();
+
+  if (!getOptionalSupabasePublicEnv()) {
+    return (
+      <PageSectionsRenderer
+        sections={fallbackSections}
+        context={{
+          pageSlug: "home",
+          pageKind: "standard",
+          destinations: [],
+          mode: "public",
+          searchFilterConfig: fallbackSearchFilters,
+        }}
+      />
+    );
+  }
+
+  const [layout, destinations, searchFilters, tourCategories] =
+    await Promise.all([
+      loadCachedPublishedPageLayout("home"),
+      loadCachedPublicDestinations(),
+      loadCachedPublishedSearchFilterSettings(),
+      loadCachedEnabledTourCategories(),
+    ]);
+
   return (
-    <>
-      <HeroSection />
-      <FeaturedTourCards />
-      <FeaturedPackages />
-      <FeaturedCars />
-      <FeaturedFlights />
-      <FeaturedStays />
-      <FeaturedUmrah />
-      <FeaturedEsim />
-      <FeaturedBlogs />
-      <SmartReads />
-      <MobileApps />
-    </>
+    <PageSectionsRenderer
+      sections={layout.sections}
+      context={{
+        pageSlug: layout.slug,
+        pageKind: layout.pageKind,
+        destinations,
+        tourCategories: tourCategories.length > 0 ? tourCategories : undefined,
+        mode: "public",
+        searchFilterConfig: searchFilters.config,
+      }}
+    />
   );
 }

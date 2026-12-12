@@ -1,3 +1,6 @@
+import type { DestinationType } from "@/types/tours-master";
+import type { TranslationMap } from "@/types/translations";
+
 export const MEDIA_CATEGORIES = [
   "branding",
   "tours",
@@ -65,6 +68,10 @@ export type CmsDestination = {
   countryCode: string;
   isActive: boolean;
   sortOrder: number;
+  parentId?: string | null;
+  destinationType?: DestinationType;
+  translations?: TranslationMap;
+  coverMediaAssetId?: string | null;
 };
 
 export type MediaAsset = {

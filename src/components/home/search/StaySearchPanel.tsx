@@ -1,12 +1,19 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { GuestPicker } from "./GuestPicker";
 import { SearchSubmitButton } from "./FieldBox";
 import { SearchDropdown, SearchField } from "./SearchField";
+import { CountryFlag } from "@/components/ui/CountryFlag";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
+import { useGlobalCountries } from "@/lib/global-items/countries/global-countries-context";
+import {
+  filterGlobalCountries,
+  resolveCountryCode,
+  resolveCountryDisplayLabel,
+} from "@/lib/global-items/countries/helpers";
 import { buildHotelsSearchHref } from "@/lib/hotels/search-url";
 
 const cities = [
@@ -20,19 +27,6 @@ const cities = [
   "London",
   "Paris",
   "Maldives",
-];
-
-const nationalities = [
-  "United Arab Emirates",
-  "Saudi Arabia",
-  "United Kingdom",
-  "United States",
-  "India",
-  "Pakistan",
-  "Egypt",
-  "Germany",
-  "France",
-  "Other",
 ];
 
 function CalendarIcon({ className = "" }: { className?: string }) {
@@ -62,6 +56,7 @@ function CalendarIcon({ className = "" }: { className?: string }) {
 
 export function StaySearchPanel() {
   const router = useRouter();
+  const globalCountries = useGlobalCountries();
   const [city, setCity] = useState("");
   const [destOpen, setDestOpen] = useState(false);
   const [destQuery, setDestQuery] = useState("");
@@ -71,9 +66,22 @@ export function StaySearchPanel() {
   const [rooms, setRooms] = useState(1);
   const [nationality, setNationality] = useState("");
   const [natOpen, setNatOpen] = useState(false);
+  const [natQuery, setNatQuery] = useState("");
   const [loading, setLoading] = useState(false);
 
   const filtered = cities.filter((c) => c.toLowerCase().includes(destQuery.toLowerCase()));
+  const filteredCountries = useMemo(
+    () => filterGlobalCountries(globalCountries, natQuery),
+    [globalCountries, natQuery],
+  );
+  const selectedNationalityCode = useMemo(
+    () => resolveCountryCode(nationality, globalCountries),
+    [nationality, globalCountries],
+  );
+  const nationalityDisplayText = useMemo(
+    () => resolveCountryDisplayLabel(nationality, globalCountries),
+    [nationality, globalCountries],
+  );
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -205,30 +213,66 @@ export function StaySearchPanel() {
           onToggle={() => {
             setDestOpen(false);
             setNatOpen((v) => !v);
+            setNatQuery("");
           }}
-          valueText={nationality}
+          valueText={nationalityDisplayText}
           placeholder="Select Nationality"
         >
-          <SearchDropdown onClose={() => setNatOpen(false)}>
+          <SearchDropdown
+            onClose={() => {
+              setNatOpen(false);
+              setNatQuery("");
+            }}
+          >
+            <div className="px-3 pt-3 pb-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 focus-within:border-[#1570ef] transition-colors">
+                <MaterialIcon name="search" className="!text-[16px] text-slate-400 flex-shrink-0" />
+                <input
+                  autoFocus
+                  className="min-w-0 flex-1 outline-none text-sm bg-transparent text-slate-700 placeholder:text-slate-400"
+                  placeholder="Search country or code"
+                  value={natQuery}
+                  onChange={(e) => setNatQuery(e.target.value)}
+                />
+              </div>
+            </div>
             <div className="py-1 max-h-60 overflow-y-auto">
-              {nationalities.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm text-start hover:bg-slate-50 ${
-                    nationality === n ? "text-[var(--color-primary)]" : "text-slate-700"
-                  }`}
-                  onClick={() => {
-                    setNationality(n);
-                    setNatOpen(false);
-                  }}
-                >
-                  <span className="flex-1">{n}</span>
-                  {nationality === n && (
-                    <MaterialIcon name="check_circle" className="!text-[18px] text-[var(--color-primary)]" />
-                  )}
-                </button>
-              ))}
+              {filteredCountries.length > 0 ? (
+                filteredCountries.map((country) => {
+                  const active = selectedNationalityCode === country.codeAlpha2;
+                  return (
+                    <button
+                      key={country.codeAlpha2}
+                      type="button"
+                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-start hover:bg-slate-50 ${
+                        active ? "text-[var(--color-primary)] font-semibold bg-blue-50/60" : "text-slate-700"
+                      }`}
+                      onClick={() => {
+                        setNationality(country.codeAlpha2);
+                        setNatOpen(false);
+                        setNatQuery("");
+                      }}
+                    >
+                      <CountryFlag
+                        codeAlpha2={country.codeAlpha2}
+                        flagAsset={country.flagAsset}
+                        size="sm"
+                      />
+                      <span className="flex-1 truncate">{country.name}</span>
+                      <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                        {country.codeAlpha2}
+                      </span>
+                      {active && (
+                        <MaterialIcon name="check_circle" className="!text-[18px] text-[var(--color-primary)] shrink-0" />
+                      )}
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="px-3 py-3 text-center text-xs text-slate-400">
+                  No matching countries
+                </div>
+              )}
             </div>
           </SearchDropdown>
         </SearchField>

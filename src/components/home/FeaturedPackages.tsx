@@ -62,7 +62,11 @@ export function FeaturedPackages() {
                 href: `/packages/${pkg.slug}`,
                 title: pkg.title,
                 location: pkg.location,
-                images: [pkg.image, "/tours/tours-046.jpg", "/tours/tours-047.jpg"],
+                images: [
+                  pkg.image,
+                  "/featured/tours/tours-046-5cf4f5f584.jpg",
+                  "/featured/tours/tours-047-e157ff80a2.jpg",
+                ],
                 badge: pkg.discount ? `${pkg.discount}% OFF` : "Best Seller",
                 rating: pkg.rating,
                 duration: `${pkg.days} ${pkg.days === 1 ? "Day" : "Days"}${pkg.nights > 0 ? ` / ${pkg.nights} ${pkg.nights === 1 ? "Night" : "Nights"}` : ""}`,

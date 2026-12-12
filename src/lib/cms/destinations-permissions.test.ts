@@ -120,7 +120,6 @@ describe("canManageCmsDestinations helper", () => {
 
 describe("cms.destinations.manage permission seeds", () => {
   const fullSchema = readSql("database-ngk.sql");
-  const patch = readSql("database-ngk-patch.sql");
 
   it("database-ngk.sql seeds the permission and maps super_admin only", () => {
     assert.match(fullSchema, /'cms\.destinations\.manage'/);
@@ -133,12 +132,6 @@ describe("cms.destinations.manage permission seeds", () => {
     );
   });
 
-  it("operator patch seeds permission and super_admin mapping only", () => {
-    assert.match(patch, /'cms\.destinations\.manage'/);
-    assert.match(patch, /\('super_admin',\s*'cms\.destinations\.manage'\)/);
-    assert.doesNotMatch(patch, /\('admin',\s*'cms\.destinations\.manage'\)/);
-  });
-
   it("TypeScript PERMISSION_CODES includes cms.destinations.manage", () => {
     const rbac = readFileSync(path.join(repoRoot, "src/types/rbac.ts"), "utf8");
     assert.match(rbac, /"cms\.destinations\.manage"/);
@@ -147,10 +140,9 @@ describe("cms.destinations.manage permission seeds", () => {
 
 describe("cms_destinations mutation RLS (SQL definitions)", () => {
   const fullSchema = readSql("database-ngk.sql");
-  const patch = readSql("database-ngk-patch.sql");
 
   it("public SELECT remains active-only without auth helpers", () => {
-    for (const sql of [fullSchema, patch]) {
+    for (const sql of [fullSchema]) {
       const body = extractPolicyBody(sql, "cms_destinations_select_public");
       assert.match(body, /TO anon,\s*authenticated/);
       assert.match(body, /USING\s*\(\s*is_active\s*=\s*true\s*\)/);
@@ -160,7 +152,7 @@ describe("cms_destinations mutation RLS (SQL definitions)", () => {
   });
 
   it("manager SELECT requires destinations.manage (not media/content)", () => {
-    for (const sql of [fullSchema, patch]) {
+    for (const sql of [fullSchema]) {
       const body = extractPolicyBody(sql, "cms_destinations_select_managers");
       assert.match(body, /TO authenticated/);
       assert.match(body, /cms\.destinations\.manage/);
@@ -170,7 +162,7 @@ describe("cms_destinations mutation RLS (SQL definitions)", () => {
   });
 
   it("insert/update/delete policies require destinations.manage or super admin", () => {
-    for (const sql of [fullSchema, patch]) {
+    for (const sql of [fullSchema]) {
       assert.doesNotMatch(sql, /CREATE POLICY cms_destinations_write_managers/);
       for (const name of [
         "cms_destinations_insert_managers",

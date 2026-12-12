@@ -1,0 +1,174 @@
+/* CMS Page Section Editor — full-width workspace inside the CMS shell */
+
+.cms-page-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cms-page-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.25rem 0.15rem 0.5rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.cms-page-editor__body {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 0.75rem;
+  /* Stretch both columns to the full content height — no nested scroll areas. */
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .cms-page-editor__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cms-page-editor__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.85rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  /* Grow with all sections/settings — page scroll only. */
+  position: static;
+  max-height: none;
+  overflow: visible;
+}
+
+.cms-page-editor__preview {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #f1f5f9;
+  /* Grow with full storefront preview — page scroll only. */
+  overflow: visible;
+  min-height: 0;
+  max-height: none;
+}
+
+.cms-page-editor__preview-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #fff;
+  border-radius: 0.75rem 0.75rem 0 0;
+}
+
+.cms-page-editor__preview-scroll {
+  padding: 0.75rem;
+  overflow: visible;
+}
+
+.cms-page-editor__preview-inner {
+  border-radius: 0.5rem;
+  background: #fff;
+  overflow: visible;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+}
+
+.cms-page-section-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.7rem 0.75rem;
+  text-align: start;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cms-page-section-card.is-selected {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 1px #60a5fa, 0 4px 12px rgb(37 99 235 / 8%);
+  background: #f8fbff;
+}
+
+.cms-page-section-card.is-disabled {
+  opacity: 0.65;
+}
+
+.cms-page-section {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s ease;
+}
+
+.cms-page-section.is-selected {
+  outline-color: #3b82f6;
+}
+
+.cms-page-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.cms-page-settings label {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.cms-page-settings .field-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 500;
+  color: #334155;
+}
+
+.cms-page-settings input[type="text"],
+.cms-page-settings input[type="number"],
+.cms-page-settings textarea,
+.cms-page-settings select {
+  width: 100%;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  color: #0f172a;
+}
+
+.cms-page-settings textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.cms-page-settings .help {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.cms-page-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 12rem;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+}
+
+.cms-page-multi label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: #334155;
+}

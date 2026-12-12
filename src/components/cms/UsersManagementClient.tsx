@@ -768,35 +768,52 @@ export function UsersManagementClient({
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                 <p className="text-xs font-semibold text-slate-700">Login MFA / OTP</p>
-                <label className="flex items-start gap-2.5 text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    name="mfaEnabled"
-                    value="true"
-                    defaultChecked={editingUser.mfaEnabled}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
-                  />
-                  <span>
-                    Require email OTP after password (recommended). Uncheck to disable MFA for this
-                    user.
-                  </span>
-                </label>
-                {isSuperAdmin ? (
-                  <label className="flex items-start gap-2.5 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      name="mfaBypass"
-                      value="true"
-                      defaultChecked={editingUser.mfaBypass}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
-                    />
-                    <span>
-                      Bypass OTP (Super Admin break-glass). Leaves MFA enabled in policy but skips
-                      the challenge.
-                    </span>
-                  </label>
+                {editingUser.accountType === "agent" ? (
+                  <>
+                    <input type="hidden" name="mfaEnabled" value="true" />
+                    <input type="hidden" name="mfaBypass" value="false" />
+                    <p className="text-xs text-slate-600">
+                      Email OTP MFA is mandatory for B2B agent accounts and cannot be disabled or
+                      bypassed.
+                    </p>
+                  </>
                 ) : (
-                  <input type="hidden" name="mfaBypass" value={editingUser.mfaBypass ? "true" : "false"} />
+                  <>
+                    <label className="flex items-start gap-2.5 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        name="mfaEnabled"
+                        value="true"
+                        defaultChecked={editingUser.mfaEnabled}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+                      />
+                      <span>
+                        Require email OTP after password (recommended). Disabling this alone never
+                        grants MFA bypass.
+                      </span>
+                    </label>
+                    {isSuperAdmin ? (
+                      <label className="flex items-start gap-2.5 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          name="mfaBypass"
+                          value="true"
+                          defaultChecked={editingUser.mfaBypass}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+                        />
+                        <span>
+                          Bypass OTP (Super Admin break-glass for authorized staff with an active
+                          staff role).
+                        </span>
+                      </label>
+                    ) : (
+                      <input
+                        type="hidden"
+                        name="mfaBypass"
+                        value={editingUser.mfaBypass ? "true" : "false"}
+                      />
+                    )}
+                  </>
                 )}
               </div>
 

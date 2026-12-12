@@ -70,7 +70,13 @@ export function PackagesPopularCarousel() {
         <div className="fs-track" ref={trackRef}>
           {items.map((pkg) => {
             const price = discountedAdultPrice(pkg);
-            const gallery = pkg.gallery?.length ? [pkg.image, ...pkg.gallery.slice(0, 2)] : [pkg.image, "/tours/tours-046.jpg", "/tours/tours-047.jpg"];
+            const gallery = pkg.gallery?.length
+              ? [pkg.image, ...pkg.gallery.slice(0, 2)]
+              : [
+                  pkg.image,
+                  "/featured/tours/tours-046-5cf4f5f584.jpg",
+                  "/featured/tours/tours-047-e157ff80a2.jpg",
+                ];
             return (
               <PackageCardPro
                 key={pkg.id}

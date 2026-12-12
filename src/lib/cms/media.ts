@@ -28,7 +28,9 @@ import {
   emptyMediaLibraryStats,
   mapMediaLibraryStatsPayload,
 } from "@/lib/cms/media-stats";
-import type { Database, PublicTables } from "@/types/database.types";
+import { isDestinationType } from "@/lib/cms/tours-master-validation";
+import type { Database, Json, PublicTables } from "@/types/database.types";
+import type { TranslationMap } from "@/types/translations";
 
 type MediaRow = PublicTables<"cms_media_assets"> & {
   cms_destinations?: { name: string; slug: string } | null;
@@ -181,6 +183,17 @@ export async function loadMediaStorageSettings(
   };
 }
 
+function parseDestinationTranslations(raw: Json | null | undefined): TranslationMap {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: TranslationMap = {};
+  for (const [locale, payload] of Object.entries(raw)) {
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      result[locale] = payload as Record<string, unknown>;
+    }
+  }
+  return result;
+}
+
 function mapDestinationRows(
   rows: Array<{
     id: string;
@@ -189,6 +202,10 @@ function mapDestinationRows(
     country_code: string;
     is_active: boolean;
     sort_order: number;
+    parent_id?: string | null;
+    destination_type?: string | null;
+    translations?: Json | null;
+    cover_media_asset_id?: string | null;
   }>,
 ): CmsDestination[] {
   return rows.map((row) => ({
@@ -198,6 +215,13 @@ function mapDestinationRows(
     countryCode: row.country_code,
     isActive: row.is_active,
     sortOrder: row.sort_order,
+    parentId: row.parent_id ?? null,
+    destinationType:
+      row.destination_type && isDestinationType(row.destination_type)
+        ? row.destination_type
+        : "city",
+    translations: parseDestinationTranslations(row.translations),
+    coverMediaAssetId: row.cover_media_asset_id ?? null,
   }));
 }
 
@@ -205,19 +229,36 @@ function mapDestinationRows(
 export async function loadCmsDestinations(
   supabase: SupabaseClient<Database>,
 ): Promise<{ destinations: CmsDestination[]; migrationPending: boolean }> {
-  const { data, error } = await supabase
+  const extended = await supabase
+    .from("cms_destinations")
+    .select(
+      "id, slug, name, country_code, is_active, sort_order, parent_id, destination_type, translations, cover_media_asset_id",
+    )
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (!extended.error) {
+    return {
+      destinations: mapDestinationRows(extended.data ?? []),
+      migrationPending: false,
+    };
+  }
+
+  // Graceful fallback before Phase 2 destination hierarchy columns are applied.
+  const legacy = await supabase
     .from("cms_destinations")
     .select("id, slug, name, country_code, is_active, sort_order")
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
 
-  if (error) {
+  if (legacy.error) {
     return { destinations: [], migrationPending: true };
   }
 
   return {
-    destinations: mapDestinationRows(data ?? []),
+    destinations: mapDestinationRows(legacy.data ?? []),
     migrationPending: false,
   };
 }
@@ -229,18 +270,33 @@ export async function loadCmsDestinations(
 export async function loadAllCmsDestinations(
   supabase: SupabaseClient<Database>,
 ): Promise<{ destinations: CmsDestination[]; migrationPending: boolean }> {
-  const { data, error } = await supabase
+  const extended = await supabase
+    .from("cms_destinations")
+    .select(
+      "id, slug, name, country_code, is_active, sort_order, parent_id, destination_type, translations, cover_media_asset_id",
+    )
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (!extended.error) {
+    return {
+      destinations: mapDestinationRows(extended.data ?? []),
+      migrationPending: false,
+    };
+  }
+
+  const legacy = await supabase
     .from("cms_destinations")
     .select("id, slug, name, country_code, is_active, sort_order")
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
 
-  if (error) {
+  if (legacy.error) {
     return { destinations: [], migrationPending: true };
   }
 
   return {
-    destinations: mapDestinationRows(data ?? []),
+    destinations: mapDestinationRows(legacy.data ?? []),
     migrationPending: false,
   };
 }
@@ -263,106 +319,124 @@ export async function loadMediaLibraryStats(
   };
 }
 
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return msg.includes("does not exist") || msg.includes("could not find the table");
+}
+
 export async function listMediaAssets(
   supabase: SupabaseClient<Database>,
   filters: MediaListFilters = {},
-): Promise<{ result: MediaListResult; migrationPending: boolean }> {
+): Promise<{ result: MediaListResult; migrationPending: boolean; error?: string }> {
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, filters.pageSize ?? 24));
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
   const sort = filters.sort && isMediaSort(filters.sort) ? filters.sort : "newest";
 
-  let query = supabase
-    .from("cms_media_assets")
-    .select(
-      "*, cms_destinations(name, slug)",
-      { count: "exact" },
-    )
-    .eq("status", "ready");
+  const buildQuery = (selectClause: string) => {
+    let q = supabase
+      .from("cms_media_assets")
+      .select(selectClause, { count: "exact" })
+      .eq("status", "ready");
 
-  if (filters.category && filters.category !== "all" && isMediaCategory(filters.category)) {
-    query = query.eq("category", filters.category);
+    if (filters.category && filters.category !== "all" && isMediaCategory(filters.category)) {
+      q = q.eq("category", filters.category);
+    }
+
+    if (filters.destinationSlug && filters.destinationSlug !== "all") {
+      q = q.eq("destination_slug", filters.destinationSlug);
+    }
+
+    if (filters.mediaKind && filters.mediaKind !== "all" && isMediaKind(filters.mediaKind)) {
+      q = q.eq("media_kind", filters.mediaKind);
+    }
+
+    if (filters.mimeType) {
+      q = q.eq("mime_type", filters.mimeType);
+    }
+
+    if (filters.uploadedAfter) {
+      q = q.gte("created_at", filters.uploadedAfter);
+    }
+
+    if (filters.uploadedBefore) {
+      q = q.lte("created_at", filters.uploadedBefore);
+    }
+
+    if (typeof filters.minFileSize === "number") {
+      q = q.gte("file_size", filters.minFileSize);
+    }
+
+    if (typeof filters.maxFileSize === "number") {
+      q = q.lte("file_size", filters.maxFileSize);
+    }
+
+    if (filters.associatedOnly) {
+      q = q.or(
+        "is_primary.eq.true,content_id.not.is.null,and(content_slug.not.is.null,content_slug.neq.),category.eq.branding",
+      );
+    }
+
+    if (filters.unusedOnly) {
+      q = q
+        .eq("is_primary", false)
+        .is("content_id", null)
+        .is("content_slug", null)
+        .neq("category", "branding");
+    }
+
+    const search = filters.search?.trim();
+    if (search) {
+      const escaped = search.replace(/[%_,]/g, "");
+      q = q.or(
+        `original_filename.ilike.%${escaped}%,content_title.ilike.%${escaped}%,alt_text.ilike.%${escaped}%,object_key.ilike.%${escaped}%`,
+      );
+    }
+
+    switch (sort) {
+      case "oldest":
+        q = q.order("created_at", { ascending: true });
+        break;
+      case "filename_asc":
+        q = q.order("original_filename", { ascending: true });
+        break;
+      case "filename_desc":
+        q = q.order("original_filename", { ascending: false });
+        break;
+      case "size_asc":
+        q = q.order("file_size", { ascending: true });
+        break;
+      case "size_desc":
+        q = q.order("file_size", { ascending: false });
+        break;
+      case "newest":
+      default:
+        q = q.order("created_at", { ascending: false });
+        break;
+    }
+
+    return q.range(from, to);
+  };
+
+  let { data, error, count } = await buildQuery("*, cms_destinations(name, slug)");
+
+  // Fallback without cms_destinations join if relationship/RLS on cms_destinations causes PGRST200/42501
+  if (error && !isMissingTableError(error)) {
+    const fallback = await buildQuery("*");
+    data = fallback.data;
+    error = fallback.error;
+    count = fallback.count;
   }
-
-  if (filters.destinationSlug && filters.destinationSlug !== "all") {
-    query = query.eq("destination_slug", filters.destinationSlug);
-  }
-
-  if (filters.mediaKind && filters.mediaKind !== "all" && isMediaKind(filters.mediaKind)) {
-    query = query.eq("media_kind", filters.mediaKind);
-  }
-
-  if (filters.mimeType) {
-    query = query.eq("mime_type", filters.mimeType);
-  }
-
-  if (filters.uploadedAfter) {
-    query = query.gte("created_at", filters.uploadedAfter);
-  }
-
-  if (filters.uploadedBefore) {
-    query = query.lte("created_at", filters.uploadedBefore);
-  }
-
-  if (typeof filters.minFileSize === "number") {
-    query = query.gte("file_size", filters.minFileSize);
-  }
-
-  if (typeof filters.maxFileSize === "number") {
-    query = query.lte("file_size", filters.maxFileSize);
-  }
-
-  if (filters.associatedOnly) {
-    query = query.or(
-      "is_primary.eq.true,content_id.not.is.null,and(content_slug.not.is.null,content_slug.neq.),category.eq.branding",
-    );
-  }
-
-  if (filters.unusedOnly) {
-    query = query
-      .eq("is_primary", false)
-      .is("content_id", null)
-      .is("content_slug", null)
-      .neq("category", "branding");
-  }
-
-  const search = filters.search?.trim();
-  if (search) {
-    const escaped = search.replace(/[%_,]/g, "");
-    query = query.or(
-      `original_filename.ilike.%${escaped}%,content_title.ilike.%${escaped}%,alt_text.ilike.%${escaped}%,object_key.ilike.%${escaped}%`,
-    );
-  }
-
-  switch (sort) {
-    case "oldest":
-      query = query.order("created_at", { ascending: true });
-      break;
-    case "filename_asc":
-      query = query.order("original_filename", { ascending: true });
-      break;
-    case "filename_desc":
-      query = query.order("original_filename", { ascending: false });
-      break;
-    case "size_asc":
-      query = query.order("file_size", { ascending: true });
-      break;
-    case "size_desc":
-      query = query.order("file_size", { ascending: false });
-      break;
-    case "newest":
-    default:
-      query = query.order("created_at", { ascending: false });
-      break;
-  }
-
-  const { data, error, count } = await query.range(from, to);
 
   if (error) {
+    const missing = isMissingTableError(error);
     return {
       result: { items: [], total: 0, page, pageSize, totalPages: 0 },
-      migrationPending: true,
+      migrationPending: missing,
+      error: missing ? undefined : "Unable to load media assets right now. Please try again.",
     };
   }
 
@@ -371,7 +445,7 @@ export async function listMediaAssets(
 
   return {
     result: {
-      items: ((data ?? []) as MediaRow[]).map((row) => mapMediaRow(row, publicBase)),
+      items: ((data ?? []) as unknown as MediaRow[]).map((row) => mapMediaRow(row, publicBase)),
       total,
       page,
       pageSize,

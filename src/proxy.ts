@@ -1,6 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  directionForLocale,
+  NGK_DIR_HEADER,
+  NGK_LOCALE_HEADER,
+  NGK_PATHNAME_HEADER,
+} from "@/lib/i18n/locale-headers";
+import { resolveLocaleRewrite } from "@/lib/i18n/locale-rewrite";
 import { buildContentSecurityPolicy, createCspNonce } from "@/lib/security/csp";
 import { updateSupabaseSession } from "@/lib/supabase/proxy";
+import { LOCALE_COOKIE_NAME } from "@/types/locales";
 
 const CMS_DASHBOARD_PREFIX = "/cmsadmin/dashboard";
 const CMS_LOGIN_PATH = "/cmsadmin";
@@ -32,6 +40,16 @@ function buildRequestCsp(): { nonce: string; csp: string } {
   return { nonce, csp };
 }
 
+function applyLocaleHeaders(
+  headers: Headers,
+  locale: string,
+  pathnameWithoutLocale: string,
+): void {
+  headers.set(NGK_LOCALE_HEADER, locale);
+  headers.set(NGK_DIR_HEADER, directionForLocale(locale));
+  headers.set(NGK_PATHNAME_HEADER, pathnameWithoutLocale);
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -51,16 +69,41 @@ export async function proxy(request: NextRequest) {
   }
 
   const { nonce, csp } = buildRequestCsp();
+  const localeRewrite = resolveLocaleRewrite(pathname);
 
   // Next.js extracts `'nonce-…'` from the *request* CSP during SSR and applies it
   // to framework scripts, page bundles, and inline runtime scripts.
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+  applyLocaleHeaders(
+    requestHeaders,
+    localeRewrite.locale,
+    localeRewrite.pathnameWithoutLocale,
+  );
 
-  const response = await updateSupabaseSession(request, { requestHeaders });
+  let response: NextResponse;
+  if (localeRewrite.rewritePathname) {
+    const rewriteUrl = request.nextUrl.clone();
+    rewriteUrl.pathname = localeRewrite.rewritePathname;
+    response = await updateSupabaseSession(request, {
+      requestHeaders,
+      rewriteUrl,
+    });
+    response.cookies.set(LOCALE_COOKIE_NAME, localeRewrite.locale, {
+      path: "/",
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  } else {
+    response = await updateSupabaseSession(request, { requestHeaders });
+  }
+
   response.headers.set("Content-Security-Policy", csp);
   response.headers.set("x-nonce", nonce);
+  response.headers.set(NGK_LOCALE_HEADER, localeRewrite.locale);
+  response.headers.set(NGK_DIR_HEADER, directionForLocale(localeRewrite.locale));
+  response.headers.set(NGK_PATHNAME_HEADER, localeRewrite.pathnameWithoutLocale);
   return response;
 }
 

@@ -63,6 +63,26 @@ const SCHEMA_PROBES: { id: string; label: string; table: string }[] = [
     label: "CMS email templates",
     table: "cms_email_templates",
   },
+  {
+    id: "cms_languages",
+    label: "CMS languages",
+    table: "cms_languages",
+  },
+  {
+    id: "cms_currencies",
+    label: "CMS currencies",
+    table: "cms_currencies",
+  },
+  {
+    id: "cms_exchange_rates",
+    label: "CMS exchange rates",
+    table: "cms_exchange_rates",
+  },
+  {
+    id: "cms_typography_settings",
+    label: "CMS typography settings",
+    table: "cms_typography_settings",
+  },
 ];
 
 export function canManageDatabaseSettings(

@@ -10,10 +10,12 @@ Distinguish **mandatory** (must follow) from **recommended** (should follow when
 ## Schema & migrations (mandatory)
 
 - Maintain **exactly two** schema artifacts for new work:
-  1. `database-ngk.sql` — FULL consolidated schema (bootstrap empty DBs).
-  2. `database-ngk-patch.sql` — SMALL latest incremental patch only (replace contents each change).
+  1. `database-ngk.sql` — FULL consolidated schema (complete schema for fresh/empty DBs, containing all historical CMS, Tours, security, RBAC, and current Pricing & Booking Engine Phases 1–6 definitions).
+  2. `database-ngk-patch.sql` — incremental idempotent operator apply file for existing live databases that already contain prior CMS and Tours schema. Currently scoped strictly to **Pricing & Booking Engine Phases 1–6** (no historical CMS/Tours patch sections and no executable diagnostic `SELECT` statements).
 - Do **not** add new migrations under `supabase/migrations/` (legacy history only).
-- Keep full schema and patch consistent for the same change.
+- Keep `database-ngk.sql` and `database-ngk-patch.sql` consistent for the current development cycle's changes.
+- When starting a new development cycle after prior patches have been consolidated into `database-ngk.sql`, reset `database-ngk-patch.sql` to contain only the new cycle's incremental idempotent SQL plus documented prerequisites in the header.
+- Update the patch header so it accurately describes the current scope, prerequisites, and safe apply notes.
 - Prefer idempotent SQL: `IF NOT EXISTS`, `ON CONFLICT`, `CREATE OR REPLACE`, guarded `DROP POLICY IF EXISTS` + recreate.
 - Removals require guarded drops in **both** files for orphaned tables, policies, functions, grants, and seeds.
 - Sync `src/types/database.types.ts` (and permission seeds) with schema changes.
@@ -27,14 +29,19 @@ Distinguish **mandatory** (must follow) from **recommended** (should follow when
 
 - Enable **RLS** on every table holding protected or multi-tenant data; default deny unless a policy grants access.
 - Use least-privilege `GRANT`/`REVOKE`; revoke `PUBLIC` execute on privileged functions.
-- Privileged admin RPCs must check auth (`auth.uid()`) and permissions (`current_user_has_permission` / super-admin helpers) inside the function.
+- Match table grants to the real application write path. If writes go through a `SECURITY DEFINER` RPC, do not leave unused authenticated table `UPDATE`/`INSERT`/`DELETE` grants. Preserve required `SELECT`. Do not add column-level `UPDATE` unless a verified application path requires it. Do not drop RLS policies merely because a grant was revoked.
+- Current example: `authenticated` has `SELECT` and no `UPDATE` on `public.cms_media_storage_settings`. Settings saves use `admin_update_cms_media_storage_settings`. Connection-test columns are written by `admin_record_cms_media_connection_test`.
+- Privileged admin RPCs called with a user session must check `auth.uid()` and permissions (`current_user_has_permission` / super-admin helpers) inside the function.
+- Service-role-only RPCs must `REVOKE EXECUTE` from `PUBLIC`/`anon`/`authenticated`, `GRANT EXECUTE` to `service_role`, and still authorize the passed actor id. Current example: `admin_record_cms_media_connection_test(uuid, text)`.
 - `SECURITY DEFINER` functions **must**:
   - `SET search_path = ''`
   - Use fully qualified names (`public.table`, `pg_catalog.fn`)
   - Perform explicit authorization before privileged reads/writes
 - Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; never expose to browsers or `NEXT_PUBLIC_*`.
-- Do not bypass RLS by “trusting the client” or shipping service-role to the browser.
-- Record sensitive administrative mutations through trusted audit helpers / append-only `audit_logs` (no client-driven UPDATE/DELETE on audit rows).
+- Do not bypass RLS by “trusting the client” or shipping service-role to the browser. Remaining `service_role` table grants (including `UPDATE` on `cms_media_storage_settings`) are privileged server-only bypasses.
+- Record sensitive administrative mutations through `internal_write_audit_log` / same-transaction triggers / append-only `audit_logs` (no client-driven INSERT/UPDATE/DELETE on audit rows).
+- `cms_media_assets` auditing is the trigger `cms_media_assets_audit_changes`. Do not restore `admin_write_cms_media_audit_log`.
+- SQL Editor sessions have no `auth.uid()`. Session-authorized RPCs raising `42501 forbidden` there is expected.
 
 ## Query performance (mandatory unless noted)
 
@@ -72,13 +79,19 @@ These are **requirements for future work**, not claims that booking/payment tabl
 - Monitor slow queries and unused indexes as traffic grows.
 - Re-run `EXPLAIN` after significant data-volume growth on CMS media and user tables.
 
-## Current Phase 2 performance objects (implemented in schema files)
+## Current implemented security/performance objects (schema files)
 
-When documenting or extending CMS performance paths, know these exist in `database-ngk.sql` / latest patch:
+When documenting or extending CMS paths, know these exist in `database-ngk.sql` / latest patch:
 
 - `admin_get_cms_media_library_stats()`
 - `admin_list_portal_users(...)`
 - `pg_trgm` extension + GIN indexes on media search columns
 - Supporting indexes: `cms_media_assets_status_kind_idx`, `profiles_account_type_created_id_idx`
+- `cms_media_assets_audit_changes` / `audit_cms_media_asset_changes()`
+- `admin_record_cms_media_connection_test(uuid, text)` (service_role execute)
+- `admin_update_cms_media_storage_settings(integer, text[])` (authenticated execute)
+- `REVOKE UPDATE` on `public.cms_media_storage_settings` from `PUBLIC`/`anon`/`authenticated`
+- `cms_search_filter_settings` singleton + `admin_save_cms_search_filter_draft` / `admin_publish_cms_search_filter_settings` / `public_get_published_search_filter_settings` (permission `cms.search_filters.manage`; authenticated SELECT only on the table)
+- `cms_global_countries` (249-country ISO 3166-1 seed) + `public_list_enabled_global_countries` / `admin_list_cms_global_countries` / `admin_upsert_cms_global_country` / `admin_set_cms_global_country_enabled` / `admin_reorder_cms_global_countries` (permission `cms.global_items.manage`; `anon`/`authenticated` `SELECT` only on the table, writes via audited `SECURITY DEFINER` RPCs)
 
 Live behavior still depends on the operator applying the latest `database-ngk-patch.sql`.

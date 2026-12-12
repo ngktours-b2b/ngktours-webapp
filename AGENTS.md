@@ -24,33 +24,42 @@ Alongside the public storefront, the same Next.js app hosts:
   - CLI: `scripts/bootstrap-super-admin.ts`, `scripts/recover-super-admin.ts`.
 - **CMS Users & RBAC (implemented)**: `/cmsadmin/dashboard/users`, `/cmsadmin/dashboard/rbac` (CMS + TMS portals). Permission-gated routes/actions. Users directory uses server-side pagination via `admin_list_portal_users` (Phase 2 performance).
 - **Login MFA — email OTP (implemented)**: Staff/agent password login can require a one-time email code (`src/lib/auth/login-mfa*`, CMS profile flags `mfa_enabled` / `mfa_bypass`). **TOTP / WebAuthn are not implemented.**
-- **Rate limiting (implemented with fallback)**: `enforceRateLimit` uses Upstash Redis when `UPSTASH_REDIS_*` is set; otherwise process-local memory (`src/lib/security/rate-limit.ts`). Auth may fall back to memory. **CMS media mutations** use `enforceMediaRateLimit` (`src/lib/media/rate-limit.ts`): distributed via Upstash; **fail-closed in production** when Upstash is missing or unavailable (no unprotected memory fallback). Local/dev/test may use memory. Required on Vercel for media.
+- **Rate limiting (implemented with fallback)**: `enforceRateLimit` uses Upstash Redis when `UPSTASH_REDIS_*` is set; otherwise process-local memory (`src/lib/security/rate-limit.ts`). Auth may fall back to memory. **CMS media mutations** use `enforceMediaRateLimit` (`src/lib/media/rate-limit.ts`): distributed via Upstash; **fail-closed in production** when Upstash is missing or unavailable (no unprotected memory fallback). Local/dev/test may use memory. Required on Vercel for media. SMTP connection tests still use in-memory `consumeRateLimit` (incomplete vs the media standard).
+- **CMS media audit trigger (implemented in schema files; requires patch apply)**: `cms_media_assets` INSERT/UPDATE/DELETE write `audit_logs` in the same transaction via `cms_media_assets_audit_changes`. Client RPC `admin_write_cms_media_audit_log` is removed.
+- **CMS media connection-test recording (implemented in schema files; requires patch apply)**: `admin_record_cms_media_connection_test(uuid, text)` is `service_role` EXECUTE only, validates the actor, allowlists classifications, and writes fixed messages. The Server Action authorizes first, then uses the admin client. Recording failure is fail-closed.
+- **CMS media storage settings grants (implemented in schema files; live after patch apply)**: `authenticated` has `SELECT` and no table `UPDATE` on `cms_media_storage_settings`. Saves use `admin_update_cms_media_storage_settings`. `service_role` still has table `UPDATE`.
 - **CMS Branding (implemented)**: `/cmsadmin/dashboard/content/branding` → `cms_branding_settings`, R2 uploads under `branding/`, permission `cms.branding.manage`.
 - **CMS Media + Cloudflare R2 (implemented)**: Gallery + storage settings; metadata in `cms_media_assets` / `cms_destinations` / `cms_media_storage_settings`; presigned uploads; magic-byte MIME checks (`src/lib/media/mime.ts`); stats via `admin_get_cms_media_library_stats` (DB aggregation, Phase 2). Permissions: `cms.media.manage`, `cms.branding.manage`. **No Supabase Storage for public/CMS media.**
 - **CMS SMTP / Email (implemented)**: `/cmsadmin/dashboard/settings/smtp` (Templates / Routing / Providers). Categories assigned to Resend or Postmark; `sendEmail({ category, templateKey, variables })` in `src/lib/email/send-email.ts`. Catalog: `EMAIL_TEMPLATE_CATALOG` in `src/types/email-templates.ts`.
 - **Email HTML sanitization (implemented)**: Server-only `sanitize-html@2.18.2` allowlist in `src/lib/email/sanitize-email-html.ts`, used by `renderEmailTemplate` / outbound send and CMS preview (`previewEmailTemplateAction`). Placeholders are escaped then sanitized; `contentAlreadyRendered` skips interpolation but always sanitizes HTML. NGK link/media origin checks remain after parse. Do not import `sanitize-html` into client components.
 - **CMS Upstash Redis (implemented)**: `/cmsadmin/dashboard/settings/upstash` — env status + live REST connection test (PING + short write/read). Credentials stay in `UPSTASH_REDIS_*` only (no DB secrets). Permission: `cms.upstash.manage`.
 - **B2B agent self-registration (implemented)**: Storefront `/login` registration with email OTP verification; agents start `invited` pending admin approval; approval/rejection emails via CMS templates.
+- **CMS Pages template editor (implemented in code; requires SQL patch apply)**: `/cmsadmin/dashboard/content/pages` — multi-page section composer with typed template registry, draft/published JSONB layouts on `cms_pages`, Save Draft / Publish RPCs, live preview. Storefront `/`, `/destinations`, and `/destinations/[slug]` render published sections via `PageSectionsRenderer`. Permission: `cms.pages.manage`. Not Elementor / freeform.
 - **Phase 2 performance (implemented in code; requires SQL patch apply)**: Media stats RPC, paginated users directory RPC, `pg_trgm` GIN indexes for media substring search, supporting directory/media indexes. Operator must apply `database-ngk-patch.sql` for live DB behavior.
+- **Languages & Currencies foundation (implemented in code; requires SQL patch apply)**: CMS Settings → Languages & Currencies (`cms.locales.manage`), `cms_languages` / `cms_currencies` / `cms_exchange_rates` with exactly-one default/base, optional locale URL prefixes (default English unprefixed; unprefixed paths always English), storefront header prefs from DB, precise FX helpers without invented non-USD seeds, `LanguageTabs` + translation map helpers for future one-record multilingual CMS editing, and B2B price ACL via `canViewStorefrontPrices` (cart/checkout/booking gated; featured cards use public vs priced client-bundle split).
+- **CMS Search Filters (implemented in code; requires SQL patch apply)**: CMS Settings → Search Filters (`cms.search_filters.manage`) — allowlisted hero tabs + per-service field registries (not a freeform builder). Singleton `cms_search_filter_settings` with draft/published JSONB, optimistic concurrency via `draft_version`, validating Save Draft / Publish RPCs, icon allowlist, option-list validation, and field visibility capabilities (`always_visible` / `required_hideable` / `optional`). Storefront reads **published only** via `public_get_published_search_filter_settings`. Home hero tabs + Tours/Packages hero fields and results filters are wired; other service panels still use coded UIs with CMS tab chrome.
+- **CMS Global Items — Countries (implemented in code; requires SQL patch apply)**: `/cmsadmin/dashboard/global-items/countries` (`cms.global_items.manage`) — centralized master data for ISO 3166-1 countries (`public.cms_global_countries`, 249-country seed, `SELECT`-only client table grants, audited `SECURITY DEFINER` RPCs for list/upsert/toggle/reorder). Same-origin MIT-licensed 4:3 SVG flags vendored in `public/flags/4x3/` (`CountryFlag` with deterministic code-badge fallback), reusable searchable `CountrySelect`, cached `loadEnabledGlobalCountries()` wired into `GlobalCountriesProvider` (`src/app/(public)/layout.tsx`), and storefront/CMS consumers (`CheckoutTravellersClient`, `UnifiedInvoiceView`, `HotelSearchForm`, `StaySearchPanel`, `DestinationsManagementClient`, deprecated `NationalitySelect` wrapper) migrated with backward-compatible legacy full-name resolution.
+- **Storefront price ACL (tours-first)**: Anonymous / non-approved users do not receive priced **tour** featured-card props, do not see currency switching, and are redirected from cart/checkout/booking. Tour detail booking sidebars require price access; tour search strips prices server-side. Packages / hotels / transfers price ACL is deferred.
 
 ### Not implemented / deferred
 
 - Live booking inventory, payment gateway, refunds, supplier APIs.
 - Server-persisted cart/checkout/bookings (still `localStorage`).
 - Full TMS/ERP operational modules beyond auth + placeholders.
-- Remaining CMS content modules (pages, navigation, SEO, blog).
-- Full i18n framework (Arabic RTL fonts are loaded; translation routing/catalogs are **planned**, not shipped).
-- Centralized multi-currency conversion / exchange-rate service (**planned**; header currency UI exists but inventory/payment currencies are not fully separated yet).
+- Remaining CMS content modules (navigation, SEO, blog).
+- Full UI message catalogs / locale routing beyond optional path prefixes and `html lang`/`dir` (Arabic RTL fonts are loaded; translation catalogs remain **planned**).
+- External FX provider sync / payment settlement FX (**planned**; CMS stores manual rates; conversion helpers refuse missing/stale rates).
 - Private customer document storage (passports/IDs) — must use a separate approved private provider when added; never public R2.
 - Zod as a dependency — **not installed**; validation uses typed helpers in `src/lib/validation/*` (Zod may be adopted later with explicit approval).
+- Per-language duplicate service records — **forbidden**; future Tours/Hotels/etc. CMS modules must use one service row + language tabs / `translations` JSONB.
 
 ### Approved infrastructure decisions
 
 - **Database & Auth**: Supabase (managed Postgres + Auth).
 - **Schema apply path (two files only)**:
   1. `database-ngk.sql` — full consolidated schema (new/empty DBs).
-  2. `database-ngk-patch.sql` — latest incremental patch only (replace each change).
-  Do **not** add new work under `supabase/migrations/` (legacy history only). Operator applies the patch in the Supabase SQL Editor. Never assume a patch is live without verification.
+  2. `database-ngk-patch.sql` — live operator apply file. Keep it idempotent. The current file is cumulative (destinations RLS, SMTP hardening, media audit trigger, connection-test RPC, storage-settings grants, CMS pages template editor, languages/currencies/FX, CMS Search Filters draft/publish, CMS Global Items Countries). When adding a correction, append/retain still-required sections; do not drop them unless the new patch fully restates them.
+  Do **not** add new work under `supabase/migrations/` (legacy history only). Operator applies the patch in the Supabase SQL Editor. Never assume a patch is live without verification. Update the patch header when contents change.
 - **Hosting**: Vercel (preview per branch).
 - **Source control**: Git + GitHub.
 - **CMS**: Custom admin in this Next.js app (`/cmsadmin`, RBAC-protected).
@@ -97,7 +106,7 @@ npm run db:apply-schema       # Optional local apply via SUPABASE_DB_URL
 
 ```text
 .
-├── .cursor/rules/           # Always-on agent rules (.mdc)
+├── .cursor/rules/           # Always-on agent rules (.mdc), including security-standards.mdc
 ├── public/                  # Static assets (brand/, hero/, featured/*)
 ├── scripts/                 # CLI / migration helpers
 ├── refrence-template/       # PROTECTED visual/CMS reference — do not modify or delete
@@ -129,8 +138,9 @@ npm run db:apply-schema       # Optional local apply via SUPABASE_DB_URL
 
 ### Auth & portals
 - Staff bootstrap: `/auth/callback`, `/admin/login`, `/admin/reset-password`
-- CMS: `/cmsadmin`, `/cmsadmin/dashboard`, users, rbac, branding, database, smtp, upstash, media-storage, media-gallery
+- CMS: `/cmsadmin`, `/cmsadmin/dashboard`, users, rbac, branding, destinations, pages (section editor), global-items/countries, database, smtp, upstash, locales, search-filters, media-storage, media-gallery
 - Storefront TMS: `/login`, `/myaccount`, `/dashboard` (placeholder), `/agent-dashboard` (placeholder)
+- Destinations: `/destinations`, `/destinations/[slug]` (CMS page layouts + `cms_destinations` detail context)
 
 ### Not yet routed
 Stays, Cars, Flights, Umrah, eSIM, Cruises, Bus, Ferries, Rail, Visa, Blog, Support/Legal — home/nav/CSS may exist; dedicated `src/app/` pages do not.
@@ -153,6 +163,7 @@ See `src/styles/ARCHITECTURE.md`. Tailwind v4 via `globals.css`; funnel/category
 - **DB performance conventions (Phase 2)**: aggregate stats in Postgres; paginate large CMS directories; index from real query patterns; use `pg_trgm` only for justified substring search.
 - **Input validation**: use existing `src/lib/validation/*` helpers (and/or Zod only after package approval). Never trust client prices/status for future payments.
 - **CSP (Phase 4.1)**: Per-request nonce CSP is set in `src/proxy.ts` via `src/lib/security/csp.ts` (`script-src` nonce + `strict-dynamic`; production omits `unsafe-eval` / script `unsafe-inline`). Root layout uses `export const instant = false` + `await connection()` so Next.js can stamp the nonce (trades full static-shell caching for strict script CSP). `style-src` keeps `'unsafe-inline'` for React inline styles. Other security headers stay in `next.config.ts`.
+- **Security standards for future work**: follow `.cursor/rules/security-standards.mdc` (always applied). It is based on current code, not planned modules. Service-role client use is limited to the authorized server paths listed there. Proxy CMS cookie checks are not authorization.
 
 ## 9. Roadmap — clear split
 
@@ -173,6 +184,15 @@ Migration rule: never remove a working frontend flow before its backend replacem
 - Isolated supplier adapters; server is source of truth for money and availability.
 - Transactions, idempotency keys, price snapshots, explicit state machines — see `.cursor/rules/database-standards.mdc`.
 - Never treat a browser success toast as payment proof.
+
+## 11. Security documentation map
+
+- `.cursor/rules/security-standards.mdc` — mandatory implemented security rules for Cursor sessions.
+- `.cursor/rules/development-standards.mdc` — application quality, authz, media, email, testing.
+- `.cursor/rules/database-standards.mdc` — schema files, RLS, grants, SECURITY DEFINER, audit, patch apply.
+- `.cursor/rules/project-architecture.mdc` — implemented vs planned architecture.
+
+Do not treat planned items in those files as shipped. Live database security still depends on the operator applying `database-ngk-patch.sql`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

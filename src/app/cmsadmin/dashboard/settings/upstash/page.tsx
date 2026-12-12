@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { CmsPageContentSkeleton } from "@/components/cms/CmsPageContentSkeleton";
 import { UpstashSettingsClient } from "@/components/cms/UpstashSettingsClient";
 import { getCachedVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import {
@@ -11,7 +13,7 @@ export const metadata: Metadata = {
   title: "Upstash Redis",
 };
 
-export default async function CmsUpstashSettingsPage() {
+async function UpstashSettingsContent() {
   const staff = await getCachedVerifiedCmsContext();
 
   if (!staff) {
@@ -28,5 +30,13 @@ export default async function CmsUpstashSettingsPage() {
       initialTest={null}
       canManage
     />
+  );
+}
+
+export default function CmsUpstashSettingsPage() {
+  return (
+    <Suspense fallback={<CmsPageContentSkeleton />}>
+      <UpstashSettingsContent />
+    </Suspense>
   );
 }

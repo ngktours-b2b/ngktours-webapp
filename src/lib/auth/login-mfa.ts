@@ -1,9 +1,11 @@
 import "server-only";
 
 import { randomInt } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { Redis } from "@upstash/redis";
 import {
+  extractSessionIdFromAccessToken,
   generateOtpCode,
   hashOtpCode,
   hashValue,
@@ -17,8 +19,11 @@ import { buildOtpVerifyUrl } from "@/lib/auth/otp-copy-token";
 import { buildLoginOtpEmailContent } from "@/lib/email/login-otp-content";
 import { sendViaPostmark, sendViaResend } from "@/lib/email/providers";
 import { consumeRateLimit as consumeInMemoryRateLimit } from "@/lib/media/rate-limit";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import type { Database } from "@/types/database.types";
 
 export {
+  extractSessionIdFromAccessToken,
   generateOtpCode,
   hashOtpCode,
   otpCodesEqual,
@@ -26,6 +31,21 @@ export {
   sessionFingerprint,
   type MfaProfileFlags,
 };
+
+export type MfaVerificationMethod = "email_otp" | "mfa_bypass";
+
+export function isMissingMfaRpcError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const rec = error as { code?: unknown; message?: unknown };
+  const code = typeof rec.code === "string" ? rec.code : "";
+  const message = typeof rec.message === "string" ? rec.message.toLowerCase() : "";
+  return (
+    code === "42883" ||
+    code === "PGRST202" ||
+    message.includes("could not find the function") ||
+    (message.includes("function") && message.includes("does not exist"))
+  );
+}
 
 export const MFA_COOKIE_NAME = "ngk_mfa_verified";
 /** Base64url JSON: `{ id, record }` — primary OTP store (works without Upstash). */
@@ -282,38 +302,228 @@ export async function deleteLoginOtpChallenge(challengeId: string): Promise<void
   await clearChallengeCookies();
 }
 
+export type ProfileMfaPolicy = MfaProfileFlags & {
+  status: string | null;
+};
+
+/**
+ * Loads the server-authoritative MFA policy for `userId` directly from
+ * `public.profiles`, `public.user_roles`, and `public.roles`.
+ * Never trusts browser-supplied account types, roles, or MFA flags.
+ */
+export async function loadProfileMfaPolicy(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<ProfileMfaPolicy> {
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("status, account_type, mfa_enabled, mfa_bypass")
+    .eq("id", userId)
+    .maybeSingle();
+
+  const status = profile?.status ?? null;
+  const accountType = profile?.account_type ?? null;
+  const mfaEnabled = profile?.mfa_enabled ?? true;
+  const mfaBypass = profile?.mfa_bypass ?? false;
+
+  let hasAuthorizedStaffRole = false;
+  if (status === "active" && accountType === "staff" && mfaBypass === true) {
+    const { data: assignedRoles } = await supabase
+      .from("user_roles")
+      .select("role_id, roles!inner(id, scope, is_active)")
+      .eq("user_id", userId);
+
+    if (Array.isArray(assignedRoles)) {
+      hasAuthorizedStaffRole = assignedRoles.some((entry) => {
+        const rawRole = (entry as { roles?: unknown }).roles;
+        const role = Array.isArray(rawRole) ? rawRole[0] : rawRole;
+        if (!role || typeof role !== "object") return false;
+        const rec = role as { scope?: unknown; is_active?: unknown };
+        return (
+          rec.is_active === true &&
+          (rec.scope === "system" || rec.scope === "staff")
+        );
+      });
+    }
+  }
+
+  return {
+    status,
+    accountType,
+    mfaEnabled,
+    mfaBypass,
+    hasAuthorizedStaffRole,
+  };
+}
+
+export type MarkMfaVerifiedResult =
+  | { ok: true; dbPersisted: boolean }
+  | { ok: false; error: string };
+
 export async function markMfaVerified(
   userId: string,
   accessToken: string,
-): Promise<void> {
-  const key = verifiedKey(userId, sessionFingerprint(accessToken));
+  options?: {
+    method?: MfaVerificationMethod;
+    ttlSeconds?: number;
+  },
+): Promise<MarkMfaVerifiedResult> {
+  const method: MfaVerificationMethod = options?.method ?? "email_otp";
+  const ttlSeconds = Math.min(
+    MFA_VERIFIED_TTL_SECONDS,
+    Math.max(60, Math.trunc(options?.ttlSeconds ?? MFA_VERIFIED_TTL_SECONDS)),
+  );
+  const sessionId = extractSessionIdFromAccessToken(accessToken);
+
+  // Fail closed: never issue a verified MFA cookie/KV entry without a valid JWT session_id
+  if (!sessionId) {
+    console.error("[NGK MFA] Refusing MFA verification: access token lacks a valid session_id UUID.");
+    return {
+      ok: false,
+      error: "Unable to confirm your security session. Please sign in again.",
+    };
+  }
+
+  let dbPersisted = false;
+
+  try {
+    const adminClient = createSupabaseAdminClient();
+    const { error } = await adminClient.rpc("auth_record_user_mfa_verification", {
+      p_user_id: userId,
+      p_session_id: sessionId,
+      p_method: method,
+      p_ttl_seconds: ttlSeconds,
+    });
+
+    if (error) {
+      if (isMissingMfaRpcError(error)) {
+        console.warn(
+          "[NGK MFA] auth_record_user_mfa_verification RPC not yet applied; using cookie/KV fallback until database-ngk-patch.sql is applied.",
+        );
+      } else {
+        console.error(
+          `[NGK MFA] Failed to record DB MFA verification (${error.code ?? "unknown"}).`,
+        );
+        return {
+          ok: false,
+          error: "Unable to confirm your security session. Please sign in again.",
+        };
+      }
+    } else {
+      dbPersisted = true;
+    }
+  } catch (err) {
+    if (process.env.NODE_ENV === "production") {
+      console.error(
+        "[NGK MFA] Service-role client unavailable while recording DB MFA verification.",
+      );
+      return {
+        ok: false,
+        error: "Unable to confirm your security session. Please sign in again.",
+      };
+    }
+    console.warn(
+      `[NGK MFA] Skipping DB MFA session write in non-production (${err instanceof Error ? err.message : "env unavailable"}).`,
+    );
+  }
+
+  const fingerprint = sessionFingerprint(accessToken);
+  const key = verifiedKey(userId, fingerprint);
   const redis = getRedis();
   if (redis) {
-    await redis.set(key, "1", { ex: MFA_VERIFIED_TTL_SECONDS });
+    await redis.set(key, "1", { ex: ttlSeconds });
   } else {
-    memoryVerified.set(key, Date.now() + MFA_VERIFIED_TTL_SECONDS * 1000);
+    memoryVerified.set(key, Date.now() + ttlSeconds * 1000);
   }
 
   const cookieStore = await cookies();
-  cookieStore.set(MFA_COOKIE_NAME, hashValue(`${userId}:${sessionFingerprint(accessToken)}`), {
+  cookieStore.set(MFA_COOKIE_NAME, hashValue(`${userId}:${fingerprint}`), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: MFA_VERIFIED_TTL_SECONDS,
+    maxAge: ttlSeconds,
   });
+
+  return { ok: true, dbPersisted };
 }
+
+export type ClearMfaVerifiedResult = {
+  dbRevoked: boolean;
+  error: string | null;
+};
 
 export async function clearMfaVerifiedState(
   userId?: string,
   accessToken?: string,
-): Promise<void> {
+  options?: {
+    revokeAllSessions?: boolean;
+    supabase?: SupabaseClient<Database>;
+  },
+): Promise<ClearMfaVerifiedResult> {
+  let callerSessionRevoked = false;
+  let adminRevoked = false;
+  let dbError: string | null = null;
+
+  // 1. Defense-in-depth caller-session DB revocation before sign-out
+  if (options?.supabase) {
+    try {
+      const { error } = await options.supabase.rpc("auth_revoke_current_mfa_session");
+      if (!error) {
+        callerSessionRevoked = true;
+      } else if (!isMissingMfaRpcError(error)) {
+        dbError = `caller_revoke_failed:${error.code ?? "unknown"}`;
+        console.error(
+          `[NGK MFA] Failed to revoke current DB MFA session (${error.code ?? "unknown"}).`,
+        );
+      }
+    } catch {
+      dbError = "caller_revoke_exception";
+    }
+  }
+
+  // 2. Global or targeted admin DB revocation
+  if (userId) {
+    const sessionId =
+      !options?.revokeAllSessions && accessToken
+        ? extractSessionIdFromAccessToken(accessToken)
+        : null;
+    try {
+      const adminClient = createSupabaseAdminClient();
+      const { error } = await adminClient.rpc("auth_revoke_user_mfa_sessions", {
+        p_user_id: userId,
+        p_session_id: options?.revokeAllSessions ? null : sessionId,
+      });
+      if (!error) {
+        adminRevoked = true;
+        dbError = null;
+      } else if (!isMissingMfaRpcError(error)) {
+        dbError = `admin_revoke_failed:${error.code ?? "unknown"}`;
+        console.error(
+          `[NGK MFA] Failed to revoke DB MFA session(s) (${error.code ?? "unknown"}).`,
+        );
+      }
+    } catch {
+      dbError = dbError ?? "admin_revoke_unavailable";
+    }
+  }
+
+  // 3. Always clear local KV + MFA & challenge cookies regardless of DB outcome
   if (userId && accessToken) {
     await kvDel(verifiedKey(userId, sessionFingerprint(accessToken)));
   }
   const cookieStore = await cookies();
   cookieStore.delete(MFA_COOKIE_NAME);
   await clearChallengeCookies();
+
+  const dbRevoked = options?.revokeAllSessions
+    ? adminRevoked
+    : adminRevoked || callerSessionRevoked;
+
+  return {
+    dbRevoked,
+    error: dbRevoked ? null : dbError,
+  };
 }
 
 export async function isMfaVerifiedForSession(

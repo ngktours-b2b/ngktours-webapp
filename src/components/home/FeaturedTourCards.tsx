@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { TourCard } from "@/components/tours/TourCard";
-import { featuredTourCards } from "@/data/mock/featuredTourCards";
+import { publicFeaturedTourCards } from "@/data/mock/featuredTourCards.public";
+import { useOptionalStorefrontFeaturedCatalog } from "@/lib/catalog/storefront-featured-catalog-context";
 
 export function FeaturedTourCards() {
+  const catalog = useOptionalStorefrontFeaturedCatalog();
+  const sourceCards = catalog?.tourCards ?? publicFeaturedTourCards;
   const [filter, setFilter] = useState("All");
   const trackRef = useRef<HTMLDivElement>(null);
   const filters = useMemo(() => ["All", "Dubai", "Abu Dhabi", "Turkey", "Egypt", "Asia", "Jordan"], []);
 
-  const items = featuredTourCards.filter((t) => {
+  const items = sourceCards.filter((t) => {
     if (filter === "All") return true;
     const loc = t.variants.map((v) => v.location).join(" ");
     if (filter === "Dubai") return /Dubai/i.test(loc);
@@ -67,20 +70,31 @@ export function FeaturedTourCards() {
           {items.map((tour, i) => (
             <TourCard key={tour.id} tour={tour} index={i} />
           ))}
+          {items.length === 0 ? (
+            <p className="py-4 text-sm text-slate-500">
+              {catalog?.tourCatalogStatus === "unavailable"
+                ? "Tours are temporarily unavailable. Please check back shortly."
+                : sourceCards.length === 0
+                  ? "No published tours are available yet."
+                  : "No tours match this filter yet."}
+            </p>
+          ) : null}
         </div>
 
-        <div className="fs-nav">
-          <button type="button" className="fs-nav-btn" aria-label="Previous tours" onClick={() => scrollByCard(-1)}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M15 6l-6 6 6 6" />
-            </svg>
-          </button>
-          <button type="button" className="fs-nav-btn" aria-label="Next tours" onClick={() => scrollByCard(1)}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M9 6l6 6-6 6" />
-            </svg>
-          </button>
-        </div>
+        {items.length > 0 ? (
+          <div className="fs-nav">
+            <button type="button" className="fs-nav-btn" aria-label="Previous tours" onClick={() => scrollByCard(-1)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <button type="button" className="fs-nav-btn" aria-label="Next tours" onClick={() => scrollByCard(1)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+            </button>
+          </div>
+        ) : null}
       </div>
     </section>
   );

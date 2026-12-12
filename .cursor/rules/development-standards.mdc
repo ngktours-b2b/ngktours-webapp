@@ -29,18 +29,19 @@ alwaysApply: true
 - Preserve `export const instant = false` on booking/invoice provider layouts.
 
 ### Server Actions & APIs
-- Authenticate and authorize on the server for every protected mutation.
-- Never trust client-submitted prices, totals, availability, or payment/booking status.
-- Keep `service_role` and R2/SMTP secrets server-only (`import "server-only"` where appropriate).
+- Authenticate and authorize on the server for every protected mutation, including Route Handlers.
+- Never trust client-submitted prices, totals, availability, payment/booking status, permission lists, or actor ids.
+- Keep `service_role` and R2/SMTP/Upstash secrets server-only (`import "server-only"` where appropriate).
+- Follow `.cursor/rules/security-standards.mdc` for authz order, service-role limits, validation, rate limits, and safe errors.
 
 ### Validation (current vs planned)
 - **Current (implemented)**: validate with typed helpers in `src/lib/validation/*` (bounds, enums, UUIDs, emails).
 - **Planned (not installed)**: Zod may be adopted later with explicit package approval. Do not claim Zod is in use today. Do not invent a second validation stack without approval.
 
 ### Error handling & logging
-- Return clear, non-leaky user errors from Server Actions.
+- Return clear, non-leaky user errors from Server Actions and Route Handlers (`mapSafeAdminError` and allowlisted operator messages).
 - Never log credentials, JWTs, API keys, payment payloads, or unmasked PII.
-- Sensitive admin actions should flow through trusted audit RPCs / `audit_logs`.
+- Sensitive admin actions must write `audit_logs` through trusted RPCs or same-transaction triggers. Media asset mutations use `cms_media_assets_audit_changes`; do not restore client audit RPCs.
 
 ### Components & CSS
 - Reuse `src/components/ui/*`, shared funnel shells, and design tokens (`src/styles/common/tokens/variables.css`).
@@ -55,11 +56,14 @@ alwaysApply: true
 
 ### Implemented today
 - Supabase Auth with SSR cookie sessions (`@supabase/ssr`) — no JWTs in `localStorage`.
-- CMS access via verified staff context + permission codes (`users.*`, `cms.*.manage`, etc.).
-- RLS on foundational and CMS tables; privileged writes via `SECURITY DEFINER` RPCs with explicit permission checks.
+- CMS/TMS authorization via `src/lib/auth/staff-auth.ts` (`getUser()` + verified staff/CMS/storefront context) and permission codes.
+- `src/proxy.ts` CMS cookie check is not authorization. CMS layout also enforces email-OTP MFA via `assertMfaSatisfied()`.
+- RLS on foundational and CMS tables; privileged writes via `SECURITY DEFINER` RPCs or already-approved RLS-backed table paths.
 - **Email OTP MFA** for staff/agent login (`mfa_enabled` / `mfa_bypass` on profiles). Super Admin can toggle bypass.
-- **Rate limiting**: Upstash Redis when configured; in-memory fallback for auth/local/dev (`enforceRateLimit`). CMS media mutations use `enforceMediaRateLimit` and **fail closed in production** if Upstash is missing or unavailable.
+- **Rate limiting**: `enforceRateLimit` uses Upstash when configured; auth may fall back to memory. CMS media mutations use `enforceMediaRateLimit` and **fail closed in production** if Upstash is missing or unavailable.
+- SMTP tests still use in-memory `consumeRateLimit`. Do not copy that pattern for new production-sensitive CMS mutations.
 - **B2B registration**: storefront OTP verification → `invited` agent → admin approve/reject + email templates.
+- Full mandatory security rules: `.cursor/rules/security-standards.mdc`.
 
 ### Planned / not implemented
 - TOTP / WebAuthn MFA (document as future; do not claim shipped).
@@ -89,11 +93,15 @@ Any CMS/TMS capability add/remove must ship a grantable permission checkbox:
 - Never put passports/IDs in public R2; private documents need a separate approved provider (planned).
 - Verify ownership/association before delete; do not delete R2 objects solely because a DB write failed.
 - Do not use bucket listing as the media catalogue.
+- Settings saves use `admin_update_cms_media_storage_settings`. `authenticated` has `SELECT` and no table `UPDATE` on `cms_media_storage_settings`.
+- Connection tests persist only allowlisted classifications through service-role RPC `admin_record_cms_media_connection_test`. Fail closed if recording fails.
+- Confirm uploads with HeadObject, size/type checks, and magic-byte MIME verification.
 
 ## Email (CMS SMTP)
 
 - Every outbound email feature must add an `EMAIL_TEMPLATE_CATALOG` entry and send via `sendEmail({ category, templateKey, variables })`.
 - Prefer seeding `cms_email_templates` in both schema files. Never hardcode the only body in feature code or call providers directly.
+- Sanitize HTML server-side (`src/lib/email/sanitize-email-html.ts`). Do not import `sanitize-html` into Client Components.
 
 ## Database workflow (summary)
 
@@ -112,9 +120,10 @@ Any CMS/TMS capability add/remove must ship a grantable permission checkbox:
 
 Before completing code changes:
 1. `npm run lint` — fix issues introduced by the change.
-2. `npm test` when touching covered helpers.
-3. `npm run build` when practical for type/bundle verification.
+2. `npm test` when touching covered helpers, Server Actions, authz, rate limits, media, email, or SQL-locked security behavior.
+3. `npx tsc --noEmit` and/or `npm run build` when practical for type/bundle verification.
 4. Manually verify affected flows.
+5. If DB grants/RPCs/RLS changed, include operator verification SQL in the patch and state that live behavior depends on applying `database-ngk-patch.sql`.
 
 ## Final reporting
 

@@ -4,8 +4,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useMemo } from "react";
 import { CheckoutHero } from "@/components/checkout/CheckoutHero";
+import { CountryFlag } from "@/components/ui/CountryFlag";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { InvoiceSkeleton } from "@/components/ui/PageSkeletons";
+import { useGlobalCountries } from "@/lib/global-items/countries/global-countries-context";
+import {
+  getCountryByCode,
+  resolveCountryCode,
+  resolveCountryDisplayLabel,
+} from "@/lib/global-items/countries/helpers";
 import { useIsClient } from "@/lib/use-is-client";
 import { formatCartMoney, getCartItemLineTotal, loadUnifiedBooking } from "@/services/cart/checkout";
 
@@ -18,9 +25,18 @@ const METHOD_LABELS: Record<string, string> = {
 
 export function UnifiedInvoiceView({ code }: { code: string }) {
   const isClient = useIsClient();
+  const globalCountries = useGlobalCountries();
   const record = useMemo(
     () => (isClient ? loadUnifiedBooking(code) : null),
     [isClient, code],
+  );
+  const nationalityCountry = useMemo(() => {
+    const resolved = resolveCountryCode(record?.leadGuest.nationality, globalCountries);
+    return resolved ? getCountryByCode(globalCountries, resolved) : null;
+  }, [record?.leadGuest.nationality, globalCountries]);
+  const nationalityLabel = useMemo(
+    () => resolveCountryDisplayLabel(record?.leadGuest.nationality, globalCountries),
+    [record?.leadGuest.nationality, globalCountries],
   );
 
   if (!isClient) {
@@ -101,7 +117,17 @@ export function UnifiedInvoiceView({ code }: { code: string }) {
                 <br />
                 {record.leadGuest.countryCode} {record.leadGuest.phone}
                 <br />
-                Nationality: {record.leadGuest.nationality}
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Nationality:</span>
+                  {nationalityCountry ? (
+                    <CountryFlag
+                      codeAlpha2={nationalityCountry.codeAlpha2}
+                      flagAsset={nationalityCountry.flagAsset}
+                      size="sm"
+                    />
+                  ) : null}
+                  <span>{nationalityLabel || "—"}</span>
+                </span>
               </p>
             </div>
             <div>

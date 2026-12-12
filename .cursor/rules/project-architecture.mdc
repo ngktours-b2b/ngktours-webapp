@@ -9,13 +9,18 @@ alwaysApply: true
 
 ### Implemented today
 - **Public storefront commerce**: mock catalogs (`src/data/mock/`) + `localStorage` cart/booking/invoice persistence.
-- **Platform backends**: Supabase Auth/Postgres/RLS/RBAC; CMS branding, media (R2), SMTP/email; staff & B2B login with email-OTP MFA; rate limiting (Upstash or memory).
+- **Platform backends**: Supabase Auth/Postgres/RLS/RBAC; CMS branding, media (R2), SMTP/email; staff & B2B login with email-OTP MFA.
+- **Security controls**: verified staff context helpers; CMS MFA gate; nonce CSP; email HTML sanitization; media mutation rate limits that fail closed in production; media asset audit trigger; media connection-test recording via service-role RPC; `cms_media_storage_settings` authenticated `SELECT` without table `UPDATE`.
 - **CMS performance helpers**: DB-side media stats + paginated users directory (require latest SQL patch applied).
+- **Locales / FX / price ACL foundation**: CMS Languages & Currencies; optional locale prefixes; storefront prefs; `canViewStorefrontPrices` gates; LanguageTabs/translation helpers for future one-record multilingual service editing (no per-language duplicate rows).
+- **CMS Search Filters**: draft/publish singleton settings; allowlisted tabs + code-owned field registries with visibility capabilities; storefront published-only loader wired to home hero and tours/packages search.
+- **CMS Global Items — Countries**: centralized ISO 3166-1 countries master data (`cms_global_countries`), local MIT `flag-icons` 4:3 SVGs (`public/flags/4x3/`), shared `CountryFlag` + `CountrySelect`, and `GlobalCountriesProvider` wired into storefront & CMS consumers.
+- Mandatory coding rules for these controls: `.cursor/rules/security-standards.mdc`.
 
 ### Planned (not shipped)
 - Live inventory, payments, refunds, supplier APIs, server-persisted cart/bookings.
 - Full TMS/ERP operational modules, partner external APIs.
-- Complete i18n message catalogs + locale routing; centralized FX conversion service.
+- Complete UI message catalogs; external FX provider sync / settlement FX.
 - Private customer document storage (separate from public R2).
 
 ### Approval gate
@@ -26,13 +31,13 @@ Do not lock in an unapproved database host, auth provider, payment gateway, or A
 | Layer | Role |
 |---|---|
 | **Next.js storefront** | Public discovery + booking UX (today mock-backed) |
-| **CMS** (`/cmsadmin`) | Content, branding, media, SMTP, users, RBAC |
+| **CMS** (`/cmsadmin`) | Content, branding, destinations, pages (template section editor), global items (countries), search filters, media, SMTP, users, RBAC |
 | **TMS** | Tours, packages, hotels, transfers operations (login exists; deep modules planned) |
 | **ERP / office** | Finance/ops capabilities (planned) |
 | **Supabase** | Auth + PostgreSQL + RLS |
 | **Cloudflare R2** | Public website/CMS media only |
 | **Vercel** | Hosting / previews |
-| **Upstash Redis** | Distributed rate limiting when configured; required for production CMS media mutations (fail-closed) |
+| **Upstash Redis** | Distributed rate limiting when configured; required for production CMS media mutations (fail-closed). Auth may fall back to memory. SMTP tests still use in-memory limits. |
 
 ## Frontend → full-stack transition
 
@@ -48,6 +53,7 @@ Do not lock in an unapproved database host, auth provider, payment gateway, or A
 - Schema: `database-ngk.sql` + `database-ngk-patch.sql` only (see `database-standards.mdc`).
 - RBAC permission checkboxes with every CMS/TMS feature.
 - Email templates with every outbound email feature (`EMAIL_TEMPLATE_CATALOG` + `sendEmail`).
+- Follow `.cursor/rules/security-standards.mdc` for grants, service-role use, audit, R2, and safe errors.
 
 ## Email Template Architecture (CMS SMTP)
 
@@ -55,7 +61,8 @@ Do not lock in an unapproved database host, auth provider, payment gateway, or A
 2. Add catalog definition (`src/types/email-templates.ts`).
 3. Send via `sendEmail({ category, templateKey, to, variables })` only.
 4. Prefer seeding `cms_email_templates` in both schema files.
-5. On removal: drop catalog entry, call sites, and SQL rows.
+5. Sanitize HTML through `src/lib/email/sanitize-email-html.ts`.
+6. On removal: drop catalog entry, call sites, and SQL rows.
 
 ## Media Storage Architecture (Cloudflare R2)
 
@@ -65,9 +72,12 @@ R2 is the **only** public/CMS object store. No Supabase Storage for branding or 
 - Canonical DB field = object key; public URL via `src/lib/media/media-url.ts`.
 - Hierarchical keys under `branding/` and `cms/{tours|hotels|transfers|packages|destinations}/...`.
 - Destination folders required where applicable; stable slugs/ids, descriptive filenames (`cover.webp`, etc.).
-- Presigned uploads after permission checks; magic-byte MIME validation; size limits.
+- Presigned uploads after permission checks and `enforceMediaRateLimit`; magic-byte MIME validation; size limits.
+- Confirm uploads server-side (`HeadObject` + MIME/size verification) before catalogue insert.
+- Settings writes go through `admin_update_cms_media_storage_settings`; connection-test writes go through service-role `admin_record_cms_media_connection_test`.
 - DB metadata drives galleries/order; never treat bucket listing as the catalogue.
 - Aggregate media stats in Postgres; do not load all assets into Node for counts.
+- Media asset INSERT/UPDATE/DELETE are audited by `cms_media_assets_audit_changes`.
 
 ## Shared vs category-specific logic
 

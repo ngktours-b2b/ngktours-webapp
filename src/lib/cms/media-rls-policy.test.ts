@@ -138,7 +138,6 @@ describe("cms_media_assets anonymous SELECT RLS (SQL definitions)", () => {
 
 describe("cms_destinations anonymous SELECT RLS (SQL definitions)", () => {
   const fullSchema = readSql("database-ngk.sql");
-  const patch = readSql("database-ngk-patch.sql");
 
   it("public active policy uses is_active=true only (no auth helpers)", () => {
     const body = extractPolicyBody(fullSchema, "cms_destinations_select_public");
@@ -161,17 +160,11 @@ describe("cms_destinations anonymous SELECT RLS (SQL definitions)", () => {
     assert.doesNotMatch(body, /cms\.content\.manage/);
   });
 
-  it("operator patch mirrors destination SELECT and mutation policies", () => {
-    const publicBody = extractPolicyBody(patch, "cms_destinations_select_public");
-    const managerBody = extractPolicyBody(patch, "cms_destinations_select_managers");
-    assert.match(publicBody, /USING\s*\(\s*is_active\s*=\s*true\s*\)/);
-    assert.doesNotMatch(publicBody, /current_user_has_permission/);
-    assert.match(managerBody, /TO authenticated/);
-    assert.match(managerBody, /cms\.destinations\.manage/);
-    assert.match(patch, /CREATE POLICY cms_destinations_insert_managers/);
-    assert.match(patch, /CREATE POLICY cms_destinations_update_managers/);
-    assert.match(patch, /CREATE POLICY cms_destinations_delete_managers/);
-    assert.doesNotMatch(patch, /CREATE POLICY cms_destinations_write_managers/);
+  it("full schema defines destination mutation policies without legacy write_managers", () => {
+    assert.match(fullSchema, /CREATE POLICY cms_destinations_insert_managers/);
+    assert.match(fullSchema, /CREATE POLICY cms_destinations_update_managers/);
+    assert.match(fullSchema, /CREATE POLICY cms_destinations_delete_managers/);
+    assert.doesNotMatch(fullSchema, /CREATE POLICY cms_destinations_write_managers/);
   });
 });
 

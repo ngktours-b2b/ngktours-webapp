@@ -1,8 +1,13 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { io } from "next/cache";
 import { cache } from "react";
-import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
+import { getCachedMfaSatisfied } from "@/lib/auth/mfa-gate";
+import {
+  getCachedSupabaseServerClient,
+  getCachedVerifiedAuthSession,
+} from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import type { VerifiedStaffContext, VerifiedStorefrontUser } from "@/types/rbac";
 
@@ -223,18 +228,9 @@ async function getVerifiedCmsContextLegacy(
  * Prefers single-roundtrip `get_cms_auth_context()` (Migration 13). Falls back
  * to the legacy multi-query path when that RPC is not yet applied.
  */
-export async function getVerifiedCmsContext(
+async function loadCmsAuthContextRpc(
   supabase: SupabaseClient<Database>,
 ): Promise<VerifiedStaffContext | null> {
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
-    return null;
-  }
-
   const { data, error } = await supabase.rpc("get_cms_auth_context");
   if (!error) {
     return parseCmsAuthContext(data);
@@ -254,14 +250,36 @@ export async function getVerifiedCmsContext(
   return null;
 }
 
+export async function getVerifiedCmsContext(
+  supabase: SupabaseClient<Database>,
+): Promise<VerifiedStaffContext | null> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return null;
+  }
+
+  return loadCmsAuthContextRpc(supabase);
+}
+
 /**
- * Request-memoized CMS auth check. Layout + page can call this safely without
- * repeating getUser/profile/roles/permission round-trips in the same render.
+ * Request-memoized CMS auth check (used exclusively in CMS Server Components).
+ * Establishes the Next.js 16.5 request-time boundary (`io()`) inside each
+ * Suspense-wrapped CMS page/layout before `getSession()` reads `Date.now()`,
+ * and shares one verified user + one `get_cms_auth_context()` RPC per render.
  */
 export const getCachedVerifiedCmsContext = cache(
   async (): Promise<VerifiedStaffContext | null> => {
+    await io();
+    const { user } = await getCachedVerifiedAuthSession();
+    if (!user) {
+      return null;
+    }
     const supabase = await getCachedSupabaseServerClient();
-    return getVerifiedCmsContext(supabase);
+    return loadCmsAuthContextRpc(supabase);
   },
 );
 
@@ -291,6 +309,42 @@ export async function getVerifiedStorefrontUserContext(
 
   return parseStorefrontAuthContext(data);
 }
+
+/**
+ * Request-memoized storefront auth context for Server Components.
+ * Reuses `getCachedVerifiedAuthSession()` so `getUser()` is not repeated when
+ * `getCachedMfaSatisfied()` has already verified the exact access token.
+ */
+export const getCachedVerifiedStorefrontUserContext = cache(
+  async (): Promise<VerifiedStorefrontUser | null> => {
+    const { user } = await getCachedVerifiedAuthSession();
+    if (!user) {
+      return null;
+    }
+    const supabase = await getCachedSupabaseServerClient();
+    const { data, error } = await supabase.rpc("get_storefront_auth_context");
+    if (error || data == null) {
+      return null;
+    }
+    return parseStorefrontAuthContext(data);
+  },
+);
+
+/**
+ * Request-memoized MFA + storefront user gate for Server Components (public
+ * layout + pages). Enforces `getCachedMfaSatisfied()` BEFORE reading storefront
+ * authorization context and shares the result across layout and child pages in
+ * the same server render.
+ */
+export const getCachedMfaVerifiedStorefrontUser = cache(
+  async (): Promise<VerifiedStorefrontUser | null> => {
+    const mfa = await getCachedMfaSatisfied();
+    if (!mfa.ok) {
+      return null;
+    }
+    return getCachedVerifiedStorefrontUserContext();
+  },
+);
 
 /**
  * Verifies the caller has a server-validated session and an active staff profile

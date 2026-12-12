@@ -3,6 +3,5 @@ export {
   toursCatalog,
   toursDepartures,
   buildDepartures,
-  FILTER_INCLUSIONS,
-  FILTER_EXCLUSIONS,
 } from "./catalog";
+export { FILTER_INCLUSIONS, FILTER_EXCLUSIONS } from "./filter-options";

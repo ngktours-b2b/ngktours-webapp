@@ -45,7 +45,7 @@
 
 .search-btn,.search-btn .search-btn-label {
   font-size:16px!important;
-  font-weight:500;
+  font-weight:var(--btn-font-weight, 500);
   line-height:24px
 }
 

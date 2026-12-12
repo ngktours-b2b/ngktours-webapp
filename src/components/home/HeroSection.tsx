@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { searchTabs, type SearchTabId } from "@/data/mock/nav";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SearchTabId } from "@/data/mock/nav";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { HeroBackground } from "./HeroBackground";
 import { TourSearchPanel } from "./search/TourSearchPanel";
@@ -11,33 +11,96 @@ import { StaySearchPanel } from "./search/StaySearchPanel";
 import { CarSearchPanel } from "./search/CarSearchPanel";
 import { CruiseSearchPanel } from "./search/CruiseSearchPanel";
 import { BusSearchPanel, FerrySearchPanel, RailSearchPanel } from "./search/RouteSearchPanel";
+import { getDefaultSearchFilterConfig } from "@/lib/cms/search-filters/default-config";
+import {
+  getStorefrontSearchTabs,
+  getVisibleServiceFields,
+  resolveStorefrontDefaultTab,
+} from "@/lib/cms/search-filters/storefront";
+import type { SearchFilterConfig, SearchFilterServiceKey } from "@/types/search-filters";
 
-function PackagesSearchPanel() {
-  return <TourSearchPanel kind="package" />;
+function PackagesSearchPanel({
+  searchFilterConfig,
+}: {
+  searchFilterConfig: SearchFilterConfig;
+}) {
+  return (
+    <TourSearchPanel
+      kind="package"
+      heroFields={getVisibleServiceFields(searchFilterConfig, "packages", "hero")}
+    />
+  );
 }
 
-const panels: Record<SearchTabId, React.ComponentType> = {
-  flights: FlightSearchPanel,
-  stays: StaySearchPanel,
-  tours: TourSearchPanel,
+type PanelProps = {
+  searchFilterConfig: SearchFilterConfig;
+  cmsDestinations?: string[];
+  cmsCategories?: Array<{ value: string; label: string }>;
+};
+
+const panels: Record<
+  SearchTabId,
+  React.ComponentType<PanelProps>
+> = {
+  flights: () => <FlightSearchPanel />,
+  stays: () => <StaySearchPanel />,
+  tours: ({ searchFilterConfig, cmsDestinations, cmsCategories }) => (
+    <TourSearchPanel
+      heroFields={getVisibleServiceFields(searchFilterConfig, "tours", "hero")}
+      cmsDestinations={cmsDestinations}
+      cmsCategories={cmsCategories}
+    />
+  ),
   packages: PackagesSearchPanel,
-  cars: CarSearchPanel,
-  cruises: CruiseSearchPanel,
-  bus: BusSearchPanel,
-  ferries: FerrySearchPanel,
-  rail: RailSearchPanel,
+  cars: () => <CarSearchPanel />,
+  cruises: () => <CruiseSearchPanel />,
+  bus: () => <BusSearchPanel />,
+  ferries: () => <FerrySearchPanel />,
+  rail: () => <RailSearchPanel />,
 };
 
 type Indicator = { x: number; w: number };
 
-export function HeroSection() {
-  const [activeTab, setActiveTab] = useState<SearchTabId>("tours");
-  const [loaded, setLoaded] = useState<Partial<Record<SearchTabId, boolean>>>({ tours: true });
+type HeroSectionProps = {
+  title?: string;
+  subtitle?: string;
+  searchFilterConfig?: SearchFilterConfig;
+  cmsDestinations?: string[];
+  cmsCategories?: Array<{ value: string; label: string }>;
+};
+
+export function HeroSection({
+  title = "Find your next adventure",
+  subtitle = "Book flights, stays, tours, and more — all in one place with trusted travel partners.",
+  searchFilterConfig,
+  cmsDestinations,
+  cmsCategories,
+}: HeroSectionProps) {
+  const config = searchFilterConfig ?? getDefaultSearchFilterConfig();
+  const tabs = useMemo(() => getStorefrontSearchTabs(config), [config]);
+  const defaultTab = useMemo(
+    () => resolveStorefrontDefaultTab(config),
+    [config],
+  );
+
+  const [activeTab, setActiveTab] = useState<SearchFilterServiceKey>(defaultTab);
+  const [loaded, setLoaded] = useState<Partial<Record<SearchTabId, boolean>>>({
+    [defaultTab]: true,
+  });
   const [indicator, setIndicator] = useState<Indicator>({ x: 0, w: 0 });
   const [tabsReady, setTabsReady] = useState(false);
   const [indMotion, setIndMotion] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // If CMS disables the selected tab, fall back without an effect sync.
+  const resolvedActiveTab = tabs.some((tab) => tab.id === activeTab)
+    ? activeTab
+    : defaultTab;
+  const loadedWithFallback =
+    loaded[resolvedActiveTab] || resolvedActiveTab === defaultTab
+      ? { ...loaded, [resolvedActiveTab]: true }
+      : loaded;
 
   const loadSearch = useCallback((id: SearchTabId) => {
     setLoaded((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
@@ -53,22 +116,21 @@ export function HeroSection() {
     return { x: btnRect.left - boxRect.left + box.scrollLeft, w: btnRect.width };
   }, []);
 
-  // One silent measure after first paint — no font race, no multi-pass reveals.
   useEffect(() => {
     let frame = 0;
     frame = requestAnimationFrame(() => {
-      const next = measureTab("tours");
+      const next = measureTab(defaultTab);
       if (!next) return;
       setIndicator(next);
       setTabsReady(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [measureTab]);
+  }, [measureTab, defaultTab]);
 
   useEffect(() => {
     if (!tabsReady) return;
     const onResize = () => {
-      const next = measureTab(activeTab);
+      const next = measureTab(resolvedActiveTab);
       if (next) setIndicator(next);
     };
     window.addEventListener("resize", onResize);
@@ -78,10 +140,10 @@ export function HeroSection() {
       window.removeEventListener("resize", onResize);
       box?.removeEventListener("scroll", onResize);
     };
-  }, [tabsReady, activeTab, measureTab]);
+  }, [tabsReady, resolvedActiveTab, measureTab]);
 
-  const selectTab = (id: SearchTabId) => {
-    if (id !== activeTab) {
+  const selectTab = (id: SearchFilterServiceKey) => {
+    if (id !== resolvedActiveTab) {
       setIndMotion(true);
       btnRefs.current[id]?.scrollIntoView({
         behavior: "smooth",
@@ -95,18 +157,16 @@ export function HeroSection() {
     loadSearch(id);
   };
 
-  const ActivePanel = panels[activeTab];
-  const tabIndex = searchTabs.findIndex((t) => t.id === activeTab);
+  const ActivePanel = panels[resolvedActiveTab];
+  const tabIndex = tabs.findIndex((t) => t.id === resolvedActiveTab);
 
   return (
     <section className="hr">
       <HeroBackground />
       <div className="hr-wrap is-ready">
         <div className="hr-head">
-          <h1 className="hr-title">Find your next adventure</h1>
-          <p className="hr-sub">
-            Book flights, stays, tours, and more — all in one place with trusted travel partners.
-          </p>
+          <h1 className="hr-title">{title}</h1>
+          {subtitle ? <p className="hr-sub">{subtitle}</p> : null}
           <div className="hr-badges">
             <span className="hr-badge">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -140,20 +200,20 @@ export function HeroSection() {
               <span
                 className={`hr-tab-ind ${!tabsReady || tabIndex < 0 ? "is-off" : ""} ${
                   tabIndex <= 0 ? "no-start" : ""
-                } ${tabIndex >= searchTabs.length - 1 ? "no-end" : ""}`}
+                } ${tabIndex >= tabs.length - 1 ? "no-end" : ""}`}
                 style={{ ["--x" as string]: `${indicator.x}px`, ["--w" as string]: `${indicator.w}px` }}
                 aria-hidden
               >
                 <i className="c-start" />
                 <i className="c-end" />
               </span>
-              {searchTabs.map((tab) => (
+              {tabs.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
-                  className={`hr-tab ${activeTab === tab.id ? "is-active" : ""}`}
-                  aria-selected={activeTab === tab.id}
+                  className={`hr-tab ${resolvedActiveTab === tab.id ? "is-active" : ""}`}
+                  aria-selected={resolvedActiveTab === tab.id}
                   ref={(el) => {
                     btnRefs.current[tab.id] = el;
                   }}
@@ -162,7 +222,11 @@ export function HeroSection() {
                   onFocus={() => loadSearch(tab.id)}
                 >
                   <span className="hr-tab-in">
-                    <MaterialIcon name={tab.icon} className="hr-tab-icon" filled={activeTab === tab.id} />
+                    <MaterialIcon
+                      name={tab.icon}
+                      className="hr-tab-icon"
+                      filled={resolvedActiveTab === tab.id}
+                    />
                     <span className="hr-tab-label">{tab.label}</span>
                   </span>
                 </button>
@@ -170,28 +234,36 @@ export function HeroSection() {
             </div>
           </div>
 
-          <button type="button" className="hr-ai" onClick={() => selectTab("tours")}>
-            <span className="hr-ai-icon">
-              <MaterialIcon name="auto_awesome" />
-            </span>
-            <span>AI Trip Planner</span>
-            <span className="hr-ai-arrow">
-              <MaterialIcon name="arrow_forward" className="!text-[18px]" />
-            </span>
-            <span className="hr-ai-shine" aria-hidden />
-          </button>
+          {config.hero.showAiTripPlanner ? (
+            <button type="button" className="hr-ai" onClick={() => selectTab(defaultTab)}>
+              <span className="hr-ai-icon">
+                <MaterialIcon name="auto_awesome" />
+              </span>
+              <span>AI Trip Planner</span>
+              <span className="hr-ai-arrow">
+                <MaterialIcon name="arrow_forward" className="!text-[18px]" />
+              </span>
+              <span className="hr-ai-shine" aria-hidden />
+            </button>
+          ) : null}
         </div>
 
         <div
           className={`hr-card${tabIndex <= 0 ? " is-flush-start" : ""}${indMotion ? " is-tab-switched" : ""}`}
         >
-          {searchTabs.map((tab) => {
+          {tabs.map((tab) => {
             const Panel = panels[tab.id];
-            const isActive = activeTab === tab.id;
-            if (!loaded[tab.id] && !isActive) return null;
+            const isActive = resolvedActiveTab === tab.id;
+            if (!loadedWithFallback[tab.id] && !isActive) return null;
             return (
               <div key={tab.id} className={`hr-panel ${isActive ? "is-active" : ""}`} role="tabpanel" hidden={!isActive}>
-                {isActive || loaded[tab.id] ? <Panel /> : null}
+                {isActive || loadedWithFallback[tab.id] ? (
+                  <Panel
+                    searchFilterConfig={config}
+                    cmsDestinations={cmsDestinations}
+                    cmsCategories={cmsCategories}
+                  />
+                ) : null}
               </div>
             );
           })}

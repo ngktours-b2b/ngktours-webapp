@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import {
   findMediaByFilenameCategory,
@@ -10,6 +10,10 @@ import {
   loadMediaStorageSettings,
   mapMediaRow,
 } from "@/lib/cms/media";
+import {
+  CMS_DESTINATIONS_CACHE_TAG,
+  CMS_TOURS_CACHE_TAG,
+} from "@/lib/cms/public-cache-tags";
 import {
   canManageBrandingMedia,
   canManageCmsMedia,
@@ -52,10 +56,58 @@ export type MediaActionState = {
   deletedIds?: string[];
 };
 
-function revalidateMediaPaths() {
+type PublicMediaCacheScope = {
+  invalidateTours: boolean;
+  invalidateDestinations: boolean;
+};
+
+async function detectPublicMediaCacheScopes(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  mediaIds: string[],
+): Promise<PublicMediaCacheScope> {
+  if (mediaIds.length === 0) {
+    return { invalidateTours: false, invalidateDestinations: false };
+  }
+
+  const [tourMediaRes, tourVariationRes, destinationRes] = await Promise.all([
+    supabase
+      .from("tour_media")
+      .select("id, tours!inner(status)")
+      .in("media_asset_id", mediaIds)
+      .eq("tours.status", "published")
+      .limit(1),
+    supabase
+      .from("tour_variations")
+      .select("id, tours!inner(status)")
+      .in("media_asset_id", mediaIds)
+      .eq("tours.status", "published")
+      .limit(1),
+    supabase
+      .from("cms_destinations")
+      .select("id")
+      .in("cover_media_asset_id", mediaIds)
+      .eq("is_active", true)
+      .limit(1),
+  ]);
+
+  return {
+    invalidateTours:
+      (tourMediaRes.data?.length ?? 0) > 0 ||
+      (tourVariationRes.data?.length ?? 0) > 0,
+    invalidateDestinations: (destinationRes.data?.length ?? 0) > 0,
+  };
+}
+
+function revalidateMediaPaths(scope?: PublicMediaCacheScope) {
   revalidatePath("/cmsadmin/dashboard/settings/media-gallery");
   revalidatePath("/cmsadmin/dashboard/settings/media-storage");
   revalidatePath("/cmsadmin/dashboard/content/branding");
+  if (scope?.invalidateTours) {
+    revalidateTag(CMS_TOURS_CACHE_TAG, { expire: 0 });
+  }
+  if (scope?.invalidateDestinations) {
+    revalidateTag(CMS_DESTINATIONS_CACHE_TAG, { expire: 0 });
+  }
 }
 
 async function verifyUploadedObjectMime(
@@ -137,13 +189,16 @@ export async function searchMediaAssetsAction(
       ? { ...filters, category: "branding" }
       : filters;
 
-  const { result, migrationPending } = await listMediaAssets(gate.supabase, scopedFilters);
+  const { result, migrationPending, error } = await listMediaAssets(gate.supabase, scopedFilters);
   if (migrationPending) {
     return {
       ok: false,
       error:
         "Media tables are not available yet. Apply the CMS media storage SQL from database-ngk.sql.",
     };
+  }
+  if (error) {
+    return { ok: false, error };
   }
   return { ok: true, result };
 }
@@ -503,7 +558,10 @@ export async function updateMediaMetadataAction(input: {
     };
   }
 
-  revalidateMediaPaths();
+  const publicScope = await detectPublicMediaCacheScopes(gate.supabase, [
+    idResult.data,
+  ]);
+  revalidateMediaPaths(publicScope);
   return {
     ok: true,
     message: "Media metadata updated.",
@@ -580,14 +638,16 @@ export async function deleteMediaAssetsAction(input: {
     };
   }
 
+  const deletedIds = rows.map((row) => row.id);
+  const publicScope = await detectPublicMediaCacheScopes(
+    gate.supabase,
+    deletedIds,
+  );
   const objectKeys = rows.map((row) => row.object_key);
   const { error: deleteError } = await gate.supabase
     .from("cms_media_assets")
     .delete()
-    .in(
-      "id",
-      rows.map((row) => row.id),
-    );
+    .in("id", deletedIds);
 
   if (deleteError) {
     return {
@@ -597,6 +657,8 @@ export async function deleteMediaAssetsAction(input: {
     };
   }
 
+  revalidateMediaPaths(publicScope);
+
   const r2Result = await deleteR2Objects(objectKeys);
   if (!r2Result.ok) {
     return {
@@ -604,16 +666,15 @@ export async function deleteMediaAssetsAction(input: {
       message:
         "Media records were deleted from the database, but some R2 objects could not be removed automatically.",
       error: null,
-      deletedIds: rows.map((row) => row.id),
+      deletedIds,
     };
   }
 
-  revalidateMediaPaths();
   return {
     ok: true,
     message: `Deleted ${rows.length} media item(s).`,
     error: null,
-    deletedIds: rows.map((row) => row.id),
+    deletedIds,
   };
 }
 

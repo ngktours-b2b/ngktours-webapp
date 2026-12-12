@@ -90,7 +90,13 @@ export async function signOutStaffAction(): Promise<void> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  await clearMfaVerifiedState(session?.user.id, session?.access_token);
+  const accessToken = session?.access_token;
+  const verifiedUser = accessToken
+    ? (await supabase.auth.getUser(accessToken)).data.user
+    : null;
+  await clearMfaVerifiedState(verifiedUser?.id, accessToken, {
+    supabase,
+  });
   await supabase.auth.signOut();
   revalidatePath("/admin/login");
   redirect("/admin/login");

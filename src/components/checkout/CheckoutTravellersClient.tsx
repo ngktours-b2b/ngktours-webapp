@@ -7,15 +7,18 @@ import { CheckoutHero } from "@/components/checkout/CheckoutHero";
 import { CheckoutOrderSummary } from "@/components/checkout/CheckoutOrderSummary";
 import { BookingHoldTimer } from "@/components/tours/BookingHoldTimer";
 import { CountryCodeSelect } from "@/components/ui/CountryCodeSelect";
+import { CountrySelect } from "@/components/ui/CountrySelect";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
-import { NationalitySelect } from "@/components/ui/NationalitySelect";
 import { CheckoutFunnelSkeleton } from "@/components/ui/PageSkeletons";
+import { useGlobalCountries } from "@/lib/global-items/countries/global-countries-context";
+import { normalizeCountryValueForSave } from "@/lib/global-items/countries/helpers";
 import { useIsClient } from "@/lib/use-is-client";
 import { loadCheckoutSession, updateCheckoutTravellers } from "@/services/cart/checkout";
 import type { CartCheckoutSession, CheckoutLeadGuest, CheckoutTraveler } from "@/types/cart";
 
 const ADULT_TITLES = ["Mr", "Ms", "Mrs", "Dr"];
 const CHILD_TITLES = ["Master", "Miss"];
+const DEFAULT_NATIONALITY_CODE = "AE";
 
 const DEFAULT_LEAD: CheckoutLeadGuest = {
   title: "",
@@ -24,7 +27,7 @@ const DEFAULT_LEAD: CheckoutLeadGuest = {
   email: "",
   countryCode: "+971",
   phone: "",
-  nationality: "United Arab Emirates",
+  nationality: DEFAULT_NATIONALITY_CODE,
 };
 
 function buildInitialTravelers(session: CartCheckoutSession): CheckoutTraveler[] {
@@ -39,7 +42,7 @@ function buildInitialTravelers(session: CartCheckoutSession): CheckoutTraveler[]
       title: "Mr",
       firstName: "",
       lastName: "",
-      nationality: "United Arab Emirates",
+      nationality: DEFAULT_NATIONALITY_CODE,
     });
   }
   for (let i = 0; i < maxChildren; i++) {
@@ -49,7 +52,7 @@ function buildInitialTravelers(session: CartCheckoutSession): CheckoutTraveler[]
       title: "Master",
       firstName: "",
       lastName: "",
-      nationality: "United Arab Emirates",
+      nationality: DEFAULT_NATIONALITY_CODE,
     });
   }
   return list;
@@ -58,6 +61,7 @@ function buildInitialTravelers(session: CartCheckoutSession): CheckoutTraveler[]
 export function CheckoutTravellersClient() {
   const router = useRouter();
   const isClient = useIsClient();
+  const globalCountries = useGlobalCountries();
   const [session, setSession] = useState<CartCheckoutSession | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -89,6 +93,7 @@ export function CheckoutTravellersClient() {
             title: nextGuest.title || "Mr",
             firstName: nextGuest.firstName,
             lastName: nextGuest.lastName,
+            nationality: nextGuest.nationality || t.nationality,
           }
         : t,
     );
@@ -119,11 +124,33 @@ export function CheckoutTravellersClient() {
     if (!guest.email.trim() || !guest.email.includes("@")) nextErr.email = "Valid email is required";
     if (!guest.phone.trim()) nextErr.phone = "Phone number is required";
 
-    const finalTravelers = travelers.map((t, idx) =>
-      idx === 0 && !bookingForSomeoneElse
-        ? { ...t, title: guest.title || "Mr", firstName: guest.firstName, lastName: guest.lastName }
-        : t,
-    );
+    const normalizedGuest: CheckoutLeadGuest = {
+      ...guest,
+      nationality: normalizeCountryValueForSave(
+        guest.nationality || DEFAULT_NATIONALITY_CODE,
+        globalCountries,
+      ),
+    };
+
+    const finalTravelers = travelers.map((t, idx) => {
+      const synced =
+        idx === 0 && !bookingForSomeoneElse
+          ? {
+              ...t,
+              title: normalizedGuest.title || "Mr",
+              firstName: normalizedGuest.firstName,
+              lastName: normalizedGuest.lastName,
+              nationality: normalizedGuest.nationality || t.nationality,
+            }
+          : t;
+      return {
+        ...synced,
+        nationality: normalizeCountryValueForSave(
+          synced.nationality || DEFAULT_NATIONALITY_CODE,
+          globalCountries,
+        ),
+      };
+    });
 
     if (Object.keys(nextErr).length > 0) {
       setErrors(nextErr);
@@ -131,7 +158,7 @@ export function CheckoutTravellersClient() {
     }
 
     updateCheckoutTravellers({
-      leadGuest: guest,
+      leadGuest: normalizedGuest,
       travelers: finalTravelers,
       specialRequest,
     });
@@ -285,9 +312,11 @@ export function CheckoutTravellersClient() {
                     <div className="grid grid-cols-1 md:grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)] gap-4">
                       <div className="form-control">
                         <label>Nationality</label>
-                        <NationalitySelect
-                          value={guest.nationality || "United Arab Emirates"}
+                        <CountrySelect
+                          value={guest.nationality || DEFAULT_NATIONALITY_CODE}
                           onChange={(val) => updateGuest({ nationality: val })}
+                          placeholder="Select nationality"
+                          searchPlaceholder="Search nationality or code..."
                         />
                       </div>
 
@@ -458,10 +487,12 @@ export function CheckoutTravellersClient() {
                         </div>
                         <div className="form-control">
                           <label className="micro-label">Nationality *</label>
-                          <NationalitySelect
-                            value={lead.nationality || "United Arab Emirates"}
+                          <CountrySelect
+                            value={lead.nationality || DEFAULT_NATIONALITY_CODE}
                             disabled={locked}
                             onChange={(val) => updateTraveler(lead.id, { nationality: val })}
+                            placeholder="Select nationality"
+                            searchPlaceholder="Search nationality or code..."
                           />
                         </div>
                       </div>
@@ -560,9 +591,11 @@ export function CheckoutTravellersClient() {
                                   </div>
                                   <div className="form-control">
                                     <label className="micro-label">Nationality *</label>
-                                    <NationalitySelect
-                                      value={t.nationality || "United Arab Emirates"}
+                                    <CountrySelect
+                                      value={t.nationality || DEFAULT_NATIONALITY_CODE}
                                       onChange={(val) => updateTraveler(t.id, { nationality: val })}
+                                      placeholder="Select nationality"
+                                      searchPlaceholder="Search nationality or code..."
                                     />
                                   </div>
                                 </div>

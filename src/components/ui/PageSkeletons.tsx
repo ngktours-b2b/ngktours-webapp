@@ -515,6 +515,302 @@ export function HubPageSkeleton({ label = "Loading page" }: { label?: string }) 
 }
 
 /* -------------------------------------------------------------------------- */
+/* 7. Storefront Initial Full-Page Reload Skeleton                            */
+/* -------------------------------------------------------------------------- */
+
+export function StorefrontPageSkeleton({
+  label = "Loading storefront content",
+}: {
+  label?: string;
+}) {
+  return (
+    <SkeletonRegion label={label} className="min-h-[calc(100vh-72px)] bg-[#f8fafc]">
+      {/* Dark Hero / Page Banner — provides contrast under overlay headers on /, /tours, /transfers */}
+      <div className="bg-gradient-to-b from-[#0b1b36] via-[#0f2447] to-[#132c54] pt-24 pb-12 sm:pt-28 sm:pb-16">
+        <div className="container space-y-6">
+          <div className="max-w-2xl space-y-3">
+            <Skeleton onDark className="h-6 w-36" rounded="full" />
+            <Skeleton onDark className="h-9 sm:h-11 w-4/5" />
+            <Skeleton onDark className="h-4 w-2/3" />
+          </div>
+          <div className="rounded-2xl bg-white p-4 shadow-lg grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-[1.4fr_1.4fr_1fr_140px]">
+            <Skeleton className="h-[52px] w-full" rounded="xl" />
+            <Skeleton className="h-[52px] w-full" rounded="xl" />
+            <Skeleton className="h-[52px] w-full" rounded="xl" />
+            <Skeleton className="h-[52px] w-full" rounded="xl" />
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Cards Section */}
+      <div className="container py-10 sm:py-12 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-10 w-10 shrink-0" rounded="xl" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-48 sm:w-64" />
+              <Skeleton className="h-3.5 w-36 sm:w-52" />
+            </div>
+          </div>
+          <Skeleton className="hidden sm:block h-9 w-24 shrink-0" rounded="lg" />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[0, 1, 2].map((card) => (
+            <div key={card} className="ngk-skeleton-card overflow-hidden">
+              <Skeleton className="h-52 w-full" rounded="none" />
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Skeleton className="h-3.5 w-24" />
+                  <Skeleton className="h-5 w-14" rounded="full" />
+                </div>
+                <Skeleton className="h-5 w-4/5" />
+                <SkeletonText lines={2} widths={["92%", "68%"]} />
+                <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                  <Skeleton className="h-6 w-24" />
+                  <Skeleton className="h-9 w-28" rounded="lg" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Secondary Highlights Band */}
+      <div className="bg-white border-t border-slate-100 py-10 sm:py-12">
+        <div className="container space-y-6">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-52" />
+            <Skeleton className="h-3.5 w-72 max-w-full" />
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((tile) => (
+              <div key={tile} className="ngk-skeleton-card overflow-hidden">
+                <Skeleton className="h-36 sm:h-44 w-full" rounded="none" />
+                <div className="p-3.5 space-y-2">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8. Dedicated Homepage Full-Page Reload Skeleton                            */
+/* -------------------------------------------------------------------------- */
+
+export function HomePageSkeleton({
+  label = "Loading homepage",
+}: {
+  label?: string;
+}) {
+  return (
+    <SkeletonRegion label={label} className="min-h-screen bg-[#f8fafc]">
+      {/* 1. Full-bleed Hero Banner — matches .hr / .hr-wrap geometry across desktop (770px), tablet, and mobile (390px) */}
+      <div className="bg-gradient-to-br from-[#120d26] via-[#211545] to-[#111833] pt-[calc(64px+clamp(20px,4vh,48px))] pb-7 sm:min-h-[640px] sm:pb-8 md:min-h-[770px] md:pt-[clamp(116px,16vh,160px)] md:pb-9">
+        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6">
+          {/* Centered Headline, Subtitle & Trust Badges (.hr-head) */}
+          <div className="mx-auto max-w-[820px] flex flex-col items-center text-center mb-[clamp(18px,3.4vh,32px)]">
+            <Skeleton
+              onDark
+              className="h-[38px] w-[88%] max-w-[320px] sm:h-[44px] sm:max-w-[540px] md:h-[50px] md:max-w-[680px]"
+              rounded="lg"
+            />
+            <Skeleton
+              onDark
+              className="mt-2 h-[38px] w-[72%] max-w-[260px] sm:hidden"
+              rounded="lg"
+            />
+            <Skeleton
+              onDark
+              className="mt-2.5 h-[22px] w-[85%] max-w-[450px]"
+              rounded="md"
+            />
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+              <Skeleton onDark className="h-[22px] w-28" rounded="full" />
+              <Skeleton onDark className="h-[22px] w-24" rounded="full" />
+              <Skeleton onDark className="h-[22px] w-28" rounded="full" />
+            </div>
+          </div>
+
+          {/* Mobile AI Trip Planner Pill (matches mobile hero above tabs) */}
+          <div className="mb-4 sm:hidden">
+            <Skeleton onDark className="h-12 w-full" rounded="full" />
+          </div>
+
+          {/* Search Tabs (.hr-tabs: 48px mobile / 54px tablet & desktop) + White Search Card (.hr-card) */}
+          <div className="w-full">
+            <div className="flex items-end justify-between gap-3 overflow-hidden">
+              <div className="flex items-end gap-1.5 sm:gap-2">
+                <Skeleton
+                  onDark
+                  className="h-12 sm:h-[54px] w-20 sm:w-24 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+                <Skeleton
+                  onDark
+                  className="h-12 sm:h-[54px] w-20 sm:w-22 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+                <div className="h-12 sm:h-[54px] w-24 sm:w-26 rounded-t-xl bg-white px-3 flex items-center justify-center shrink-0">
+                  <Skeleton className="h-4 w-14" rounded="md" />
+                </div>
+                <Skeleton
+                  onDark
+                  className="h-12 sm:h-[54px] w-22 sm:w-26 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+                <Skeleton
+                  onDark
+                  className="hidden md:block h-[54px] w-22 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+                <Skeleton
+                  onDark
+                  className="hidden md:block h-[54px] w-24 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+                <Skeleton
+                  onDark
+                  className="hidden lg:block h-[54px] w-20 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+                <Skeleton
+                  onDark
+                  className="hidden lg:block h-[54px] w-24 rounded-t-xl rounded-b-none shrink-0"
+                  rounded="none"
+                />
+              </div>
+              <Skeleton
+                onDark
+                className="hidden lg:block h-11 w-40 mb-1.5 shrink-0"
+                rounded="full"
+              />
+            </div>
+
+            {/* White Search Panel (.hr-card: ~115px desktop / ~331px tablet / ~468px mobile) */}
+            <div className="rounded-2xl rounded-tl-none sm:rounded-tl-2xl bg-white p-4 sm:p-5 lg:p-6 shadow-xl grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr_1fr_140px]">
+              <Skeleton className="h-[64px] lg:h-[66px] w-full" rounded="xl" />
+              <Skeleton className="h-[64px] lg:h-[66px] w-full" rounded="xl" />
+              <Skeleton className="h-[64px] lg:h-[66px] w-full" rounded="xl" />
+              <Skeleton className="h-[64px] lg:h-[66px] w-full" rounded="xl" />
+              <Skeleton className="h-[64px] lg:h-[66px] w-full" rounded="xl" />
+              <Skeleton className="h-[56px] lg:h-[66px] w-full" rounded="xl" />
+            </div>
+          </div>
+
+          {/* Quick-Links Pill Bar */}
+          <div className="mt-6 flex justify-center">
+            <div className="inline-flex items-center gap-4 sm:gap-7 rounded-full bg-white/90 px-6 sm:px-8 py-3 shadow-sm">
+              <Skeleton className="h-4 w-14" rounded="full" />
+              <Skeleton className="h-4 w-12" rounded="full" />
+              <Skeleton className="h-4 w-12" rounded="full" />
+              <Skeleton className="h-4 w-16" rounded="full" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Featured Tours Section */}
+      <div className="container py-10 sm:py-12 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-10 w-10 shrink-0" rounded="xl" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-44 sm:w-56" />
+              <Skeleton className="h-3.5 w-36 sm:w-52" />
+            </div>
+          </div>
+          <Skeleton className="hidden sm:block h-9 w-24 shrink-0" rounded="lg" />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[0, 1, 2].map((card) => (
+            <div key={card} className="ngk-skeleton-card overflow-hidden">
+              <Skeleton className="h-52 w-full" rounded="none" />
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Skeleton className="h-3.5 w-28" />
+                  <Skeleton className="h-5 w-14" rounded="full" />
+                </div>
+                <Skeleton className="h-5 w-4/5" />
+                <SkeletonText lines={2} widths={["92%", "68%"]} />
+                <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                  <Skeleton className="h-6 w-24" />
+                  <Skeleton className="h-9 w-28" rounded="lg" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. Featured Packages Section */}
+      <div className="bg-white border-t border-slate-100 py-10 sm:py-12">
+        <div className="container space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-10 w-10 shrink-0" rounded="xl" />
+              <div className="space-y-2">
+                <Skeleton className="h-6 w-48 sm:w-60" />
+                <Skeleton className="h-3.5 w-40 sm:w-56" />
+              </div>
+            </div>
+            <Skeleton className="hidden sm:block h-9 w-24 shrink-0" rounded="lg" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[0, 1, 2].map((card) => (
+              <div key={card} className="ngk-skeleton-card overflow-hidden">
+                <Skeleton className="h-52 w-full" rounded="none" />
+                <div className="p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-3.5 w-24" />
+                    <Skeleton className="h-5 w-16" rounded="full" />
+                  </div>
+                  <Skeleton className="h-5 w-3/4" />
+                  <SkeletonText lines={2} widths={["88%", "64%"]} />
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                    <Skeleton className="h-6 w-24" />
+                    <Skeleton className="h-9 w-28" rounded="lg" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Additional Featured Services Band (Cars / Flights / Stays) */}
+      <div className="bg-[#f8fafc] border-t border-slate-100 py-10 sm:py-12">
+        <div className="container space-y-6">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-52" />
+            <Skeleton className="h-3.5 w-64 max-w-full" />
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((tile) => (
+              <div key={tile} className="ngk-skeleton-card overflow-hidden">
+                <Skeleton className="h-36 sm:h-44 w-full" rounded="none" />
+                <div className="p-3.5 space-y-2">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 6. Find Booking Modal Skeleton                                             */
 /* -------------------------------------------------------------------------- */
 

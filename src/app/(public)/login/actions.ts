@@ -6,11 +6,15 @@ import { completePasswordLoginWithMfa } from "@/lib/auth/complete-password-login
 import {
   clearMfaVerifiedState,
   isMfaVerifiedForSession,
+  loadProfileMfaPolicy,
   requestClientIp,
+  requiresLoginOtp,
 } from "@/lib/auth/login-mfa";
-import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
 import { resolveSafeReturnPath } from "@/lib/auth/safe-return-path";
-import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
+import {
+  getCachedMfaVerifiedStorefrontUser,
+  getVerifiedStorefrontUserContext,
+} from "@/lib/auth/staff-auth";
 import {
   clearB2bRegistrationChallenge,
   generateTemporaryAgentPassword,
@@ -84,10 +88,9 @@ function passwordState(
  */
 export async function getStorefrontSessionUserAction(): Promise<VerifiedStorefrontUser | null> {
   try {
-    const supabase = await createSupabaseServerClient();
-    const mfa = await assertMfaSatisfied(supabase);
-    if (!mfa.ok) return null;
-    return await getVerifiedStorefrontUserContext(supabase);
+    // Reuses request-scoped verified session (1× getUser(access_token)) +
+    // authoritative auth_is_current_mfa_verified() + get_storefront_auth_context().
+    return await getCachedMfaVerifiedStorefrontUser();
   } catch {
     return null;
   }
@@ -460,7 +463,14 @@ export async function signOutStorefrontAction(): Promise<void> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  await clearMfaVerifiedState(session?.user.id, session?.access_token);
+  const accessToken = session?.access_token;
+  const verifiedUser = accessToken
+    ? (await supabase.auth.getUser(accessToken)).data.user
+    : null;
+  await clearMfaVerifiedState(verifiedUser?.id, accessToken, {
+    revokeAllSessions: true,
+    supabase,
+  });
   await supabase.auth.signOut({ scope: "global" });
   await clearMfaVerifiedState();
   revalidatePath("/", "layout");
@@ -476,30 +486,35 @@ export async function clearStorefrontHalfSessionAction(): Promise<void> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session?.user) {
+  const accessToken = session?.access_token;
+  if (!accessToken) {
     await clearMfaVerifiedState();
     return;
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("mfa_enabled, mfa_bypass")
-    .eq("id", session.user.id)
-    .maybeSingle();
+  const {
+    data: { user: verifiedUser },
+  } = await supabase.auth.getUser(accessToken);
+  if (!verifiedUser) {
+    await clearMfaVerifiedState();
+    return;
+  }
 
-  const mfaEnabled = profile?.mfa_enabled ?? true;
-  const mfaBypass = profile?.mfa_bypass ?? false;
-  if (mfaBypass || mfaEnabled === false) {
+  const policy = await loadProfileMfaPolicy(supabase, verifiedUser.id);
+  if (!requiresLoginOtp(policy)) {
     return;
   }
 
   const verified = await isMfaVerifiedForSession(
-    session.user.id,
-    session.access_token,
+    verifiedUser.id,
+    accessToken,
   );
   if (verified) return;
 
-  await clearMfaVerifiedState(session.user.id, session.access_token);
+  await clearMfaVerifiedState(verifiedUser.id, accessToken, {
+    revokeAllSessions: true,
+    supabase,
+  });
   await supabase.auth.signOut({ scope: "global" });
   await clearMfaVerifiedState();
 }

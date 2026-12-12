@@ -138,19 +138,76 @@ export async function updatePortalUserAction(
   const mfaEnabled = mfaEnabledRaw === "on" || mfaEnabledRaw === "true";
   const mfaBypass = mfaBypassRaw === "on" || mfaBypassRaw === "true";
 
-  if (mfaBypass && !actor.roleSlugs.includes("super_admin")) {
-    return {
-      ok: false,
-      message: null,
-      error: "Only Super Admin may enable MFA bypass.",
-    };
-  }
-
   const { data: existingProfile } = await supabase
     .from("profiles")
     .select("email, full_name, account_type, status")
     .eq("id", userIdRes.data)
     .maybeSingle();
+
+  if (!existingProfile) {
+    return {
+      ok: false,
+      message: null,
+      error: "Target user account not found.",
+    };
+  }
+
+  if (existingProfile.account_type === "agent") {
+    if (!mfaEnabled) {
+      return {
+        ok: false,
+        message: null,
+        error: "Email OTP MFA is mandatory for agent accounts and cannot be disabled.",
+      };
+    }
+    if (mfaBypass) {
+      return {
+        ok: false,
+        message: null,
+        error: "MFA bypass is not permitted for agent accounts.",
+      };
+    }
+  }
+
+  if (mfaBypass) {
+    if (existingProfile.account_type !== "staff") {
+      return {
+        ok: false,
+        message: null,
+        error: "MFA bypass is permitted only for authorized staff accounts.",
+      };
+    }
+    if (!actor.roleSlugs.includes("super_admin")) {
+      return {
+        ok: false,
+        message: null,
+        error: "Only Super Admin may enable MFA bypass.",
+      };
+    }
+    if (roleIdsRes.data.length === 0) {
+      return {
+        ok: false,
+        message: null,
+        error: "MFA bypass requires at least one active authorized staff role.",
+      };
+    }
+    const { data: assignedRoles } = await supabase
+      .from("roles")
+      .select("id, scope, is_active")
+      .in("id", roleIdsRes.data);
+    const hasActiveStaffRole = (assignedRoles ?? []).some(
+      (role) =>
+        role.is_active === true &&
+        (role.scope === "system" || role.scope === "staff"),
+    );
+    if (!hasActiveStaffRole) {
+      return {
+        ok: false,
+        message: null,
+        error: "MFA bypass requires at least one active authorized staff role.",
+      };
+    }
+  }
 
   const { error: rpcError } = await supabase.rpc("admin_update_portal_user", {
     p_user_id: userIdRes.data,

@@ -3,6 +3,7 @@ import "@/styles/common/booking/booking.css";
 
 import type { Metadata } from "next";
 import { TransferBookingPageClient } from "@/components/transfers/TransferBookingPageClient";
+import { requireStorefrontPriceAccess } from "@/lib/auth/require-storefront-prices";
 
 export const instant = false;
 
@@ -17,5 +18,8 @@ type PageProps = {
 
 export default async function TransferBookingPage({ params }: PageProps) {
   const { sessionId } = await params;
+  await requireStorefrontPriceAccess({
+    nextPath: `/transfers/booking/${sessionId}`,
+  });
   return <TransferBookingPageClient sessionId={sessionId} />;
 }

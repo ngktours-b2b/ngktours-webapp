@@ -1,5 +1,6 @@
 "use client";
 
+import "@/styles/common/gallery/masonry-gallery.css";
 import Image from "next/image";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useIsClient } from "@/lib/use-is-client";

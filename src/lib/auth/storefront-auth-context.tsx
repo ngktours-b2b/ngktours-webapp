@@ -6,10 +6,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { getStorefrontSessionUserAction } from "@/app/(public)/login/actions";
+import {
+  applyServerSync,
+  createInitialStorefrontSyncState,
+  handleBrowserAuthEvent,
+  type StorefrontSyncState,
+} from "@/lib/auth/storefront-auth-reconciler";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
@@ -18,6 +25,10 @@ type StorefrontAuthContextValue = {
   user: VerifiedStorefrontUser | null;
   loading: boolean;
   setUser: (user: VerifiedStorefrontUser | null) => void;
+  syncServerUser: (
+    user: VerifiedStorefrontUser | null,
+    checkedAuthUserId?: string | null,
+  ) => void;
   refresh: () => Promise<void>;
 };
 
@@ -32,25 +43,73 @@ export function StorefrontAuthProvider({
   initialUser,
   children,
 }: StorefrontAuthProviderProps) {
-  const [user, setUser] = useState<VerifiedStorefrontUser | null>(initialUser);
+  const [user, setUserState] = useState<VerifiedStorefrontUser | null>(initialUser);
   const [loading, setLoading] = useState(false);
 
+  const syncStateRef = useRef<StorefrontSyncState>(
+    createInitialStorefrontSyncState(initialUser?.userId ?? null),
+  );
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+
+  const setUser = useCallback((next: VerifiedStorefrontUser | null) => {
+    syncStateRef.current = {
+      status: "synced",
+      storefrontUserId: next?.userId ?? null,
+      checkedAuthUserId: next?.userId ?? null,
+      pendingEvent: null,
+    };
+    setUserState(next);
+  }, []);
+
   const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (!getOptionalSupabasePublicEnv()) {
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+
+    const run = (async () => {
+      setLoading(true);
+      try {
+        if (!getOptionalSupabasePublicEnv()) {
+          setUser(null);
+          return;
+        }
+        // Server action enforces MFA — password-only half-sessions stay signed out.
+        const next = await getStorefrontSessionUserAction();
+        setUser(next);
+      } catch {
         setUser(null);
+      } finally {
+        setLoading(false);
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = run;
+    return run;
+  }, [setUser]);
+
+  const syncServerUser = useCallback(
+    (next: VerifiedStorefrontUser | null, checkedAuthUserId?: string | null) => {
+      const { nextState, action } = applyServerSync(
+        syncStateRef.current,
+        next?.userId ?? null,
+        checkedAuthUserId ?? next?.userId ?? null,
+      );
+      syncStateRef.current = nextState;
+
+      if (action === "clear_user") {
+        setUserState(null);
         return;
       }
-      // Server action enforces MFA — password-only half-sessions stay signed out.
-      const next = await getStorefrontSessionUserAction();
-      setUser(next);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+
+      setUserState(next);
+
+      if (action === "refresh") {
+        void refresh();
+      }
+    },
+    [refresh],
+  );
 
   useEffect(() => {
     if (!getOptionalSupabasePublicEnv()) {
@@ -62,14 +121,20 @@ export function StorefrontAuthProvider({
 
     try {
       const supabase = createSupabaseBrowserClient();
-      const authState = supabase.auth.onAuthStateChange((event) => {
+      const authState = supabase.auth.onAuthStateChange((event, session) => {
         if (cancelled) return;
-        if (event === "SIGNED_OUT") {
-          setUser(null);
+        const { nextState, action } = handleBrowserAuthEvent(
+          syncStateRef.current,
+          event,
+          session?.user?.id ?? null,
+        );
+        syncStateRef.current = nextState;
+
+        if (action === "clear_user") {
+          setUserState(null);
           return;
         }
-        // SIGNED_IN can fire after password and before OTP — refresh via MFA gate.
-        if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+        if (action === "refresh") {
           void refresh();
         }
       });
@@ -89,9 +154,10 @@ export function StorefrontAuthProvider({
       user,
       loading,
       setUser,
+      syncServerUser,
       refresh,
     }),
-    [user, loading, refresh],
+    [user, loading, setUser, syncServerUser, refresh],
   );
 
   return (

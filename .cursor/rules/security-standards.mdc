@@ -1,0 +1,210 @@
+---
+description: Mandatory authentication, RBAC, RLS, grants, service-role, rate-limit, audit, R2, secrets, and safe-error standards based on the current NGK Tours codebase
+alwaysApply: true
+---
+
+# NGK Tours — Security Standards
+
+Follow these rules for every coding task. They describe **implemented** behavior unless marked planned or incomplete. Inspect the cited files before inventing a parallel pattern.
+
+Related rules: `development-standards.mdc`, `database-standards.mdc`, `project-architecture.mdc`, `AGENTS.md`.
+
+## Authentication and session handling
+
+Implemented:
+- Staff/CMS/TMS sessions use Supabase Auth with SSR cookies (`@supabase/ssr`). Do not store JWTs or session tokens in `localStorage`.
+- Privileged authorization uses `src/lib/auth/staff-auth.ts`:
+ - `getVerifiedCmsContext()` / `getCachedVerifiedCmsContext()` for CMS
+ - `getVerifiedStorefrontUserContext()` for storefront TMS staff/agents
+ - `getVerifiedStaffContext()` / `getVerifiedSuperAdminContext()` where those helpers already apply
+- Those helpers call `supabase.auth.getUser()`. Do not authorize privileged mutations from client-supplied user ids, roles, or permission lists.
+- CMS dashboard layout (`src/app/cmsadmin/dashboard/layout.tsx`) also requires MFA satisfaction via `assertMfaSatisfied()`.
+- `src/proxy.ts` cookie presence is a routing gate only. It is **not** authorization. Re-check staff context and permissions in layouts, pages, Server Actions, and Route Handlers.
+- Login MFA is **email OTP** (`src/lib/auth/login-mfa*`, profile flags `mfa_enabled` / `mfa_bypass`). TOTP / WebAuthn are **not** implemented.
+- Storefront B2B price visibility uses `canViewStorefrontPrices()` / `requireStorefrontPriceAccess()` (`src/lib/auth/storefront-prices.ts`, `require-storefront-prices.ts`). Currency switching never grants price access. Do not ship priced mock/catalog props to unauthorized clients; prefer public card shapes (`src/lib/catalog/public-cards.ts`) and server-gated cart/checkout/booking routes.
+
+Required pattern for protected Server Actions:
+1. Create the SSR client (`createSupabaseServerClient()`).
+2. Load verified staff/CMS context.
+3. Check the specific permission helper or permission code.
+4. Validate input.
+5. Apply the matching rate limit.
+6. Mutate through the approved RPC or already-approved table path.
+7. Return a safe user-facing error.
+
+## Authorization and RBAC
+
+Implemented:
+- Permission catalogue lives in `PERMISSION_CODES` (`src/types/rbac.ts`) and `public.permissions`.
+- Super Admin is resolved by role slug `super_admin` plus database helpers (`current_user_is_super_admin()`).
+- CMS access requires an active staff profile, active roles, and CMS portal eligibility. Agents and customers must not reach CMS mutations.
+- Page gates and Server Action gates must both enforce permissions. Hiding a button is not authorization.
+- Reuse existing helpers where they exist, for example:
+  - `src/lib/media/permissions.ts`
+  - `src/lib/cms/smtp-permissions.ts`
+  - `src/lib/cms/destinations-permissions.ts`
+  - `canManageUpstashSettings()` in `src/lib/cms/upstash-settings.ts`
+  - `canManageDatabaseSettings()` in `src/lib/cms/database-settings.ts`
+  - `canManageGlobalItems()` in `src/lib/global-items/permissions.ts`
+
+Mandatory RBAC shipping rule for any CMS/TMS capability add/remove:
+1. Seed `permissions` + `role_permissions` in `database-ngk.sql` and `database-ngk-patch.sql`.
+2. Add/remove the code in `PERMISSION_CODES`.
+3. Enforce on routes/pages, Server Actions, and nav.
+4. Report that the operator must apply the patch.
+
+`cms.pages.manage` gates the shipped CMS Pages template editor (draft/publish JSONB layouts). `cms.search_filters.manage` gates CMS Search Filters (draft/publish allowlisted hero tabs + registry-backed fields; optimistic `draft_version` concurrency; storefront reads published only). `cms.global_items.manage` gates CMS Global Items (currently Countries master data with ISO 3166-1 codes, enable/disable, and display order). Seeded codes for still-unshipped modules (`cms.seo.manage`, `cms.navigation.manage`, `cms.blog.manage`, TMS/ERP codes) are catalogue entries, not proof that those modules exist.
+
+## Supabase clients, RLS, functions, and grants
+
+Clients:
+- Browser: `src/lib/supabase/client.ts` with the public anon/publishable key.
+- Server user requests: `createSupabaseServerClient()` / `getCachedSupabaseServerClient()`. This uses the caller session; RLS applies.
+- Privileged admin: `createSupabaseAdminClient()` in `src/lib/supabase/admin.ts` (`import "server-only"`). This uses `SUPABASE_SERVICE_ROLE_KEY` and can bypass RLS.
+
+Service-role restrictions (mandatory):
+- Never import `createSupabaseAdminClient` into Client Components.
+- Never use the admin client for ordinary authenticated reads/writes that the session client + RLS/RPC can perform.
+- Create the admin client only **after** server-side authentication and authorization.
+- Current allowed admin-client uses:
+  - Auth Admin user creation and related user-admin operations after `users.manage` (`src/app/cmsadmin/dashboard/users/actions.ts`)
+  - B2B registration existence checks after rate limits (`src/app/(public)/login/actions.ts`)
+  - SMTP runtime config / template load for `sendEmail` (`src/lib/email/send-email.ts`)
+  - CMS database settings table-existence probes after `canManageDatabaseSettings()` (`src/lib/cms/database-settings.ts`)
+  - Recording media connection tests via `admin_record_cms_media_connection_test` after `canRecordMediaStorageConnectionTest()` (`src/app/cmsadmin/dashboard/settings/media-storage/actions.ts`)
+- Any new service-role use needs the same sequence: authorize first, then the smallest privileged call.
+
+RLS and grants:
+- Enable RLS on protected tables. Default deny unless a policy grants access.
+- Keep least-privilege `GRANT`/`REVOKE`. Match grants to the actual application path.
+- If the app writes through a `SECURITY DEFINER` RPC, do **not** grant authenticated table `UPDATE` unless a verified application path requires direct table writes.
+- Preserve required `SELECT` grants/policies for reads.
+- Do not add column-level `UPDATE` grants unless a verified application requirement needs them.
+- Do not drop or weaken RLS policies merely because a table grant was revoked.
+- Current media storage settings example (`public.cms_media_storage_settings`):
+  - `authenticated` has `SELECT` only
+  - settings saves use `admin_update_cms_media_storage_settings`
+  - connection-test fields are written only by `admin_record_cms_media_connection_test`
+  - `service_role` still has table `UPDATE`; that remains a privileged bypass and must stay server-only
+- Other CMS tables still have authenticated mutation grants where the current app writes directly under RLS (examples: `cms_media_assets`, `cms_destinations`). Do not copy the storage-settings revoke onto those tables unless the write path is changed to an RPC and the grant change is explicitly requested.
+
+`SECURITY DEFINER` functions must:
+- `SET search_path = ''`
+- use fully qualified names
+- authorize before privileged reads/writes
+- `REVOKE ALL` from `PUBLIC` and grant `EXECUTE` only to intended roles
+
+Caller-session RPCs (example: `admin_update_cms_media_storage_settings`) check `auth.uid()` via super-admin / `current_user_has_permission()` helpers and are granted to `authenticated`.
+
+Service-role-only RPCs (example: `admin_record_cms_media_connection_test(uuid, text)`):
+- `REVOKE` execute from `PUBLIC`, `anon`, and `authenticated`
+- `GRANT EXECUTE` to `service_role`
+- still validate the passed actor id as active staff with the required permission
+- persist only allowlisted classifications and fixed messages
+
+SQL Editor calls of session-authorized RPCs fail with `42501 forbidden` when `auth.uid()` is null. That is expected. Verify those RPCs from a signed-in CMS session.
+
+## Server Actions, Route Handlers, validation, and errors
+
+Implemented:
+- CMS/auth mutations live in Server Actions (`"use server"`). There is no general public REST API.
+- Existing Route Handlers: `src/app/auth/callback/route.ts`, `src/app/auth/verify-otp/ensure/route.ts`, `src/app/cmsadmin/reset-session/route.ts`, `src/app/verify-code/route.ts`.
+- Validation helpers: `src/lib/validation/cms.ts`. Zod is **not** installed.
+- Safe admin error mapping: `mapSafeAdminError()`.
+
+Mandatory:
+- Authenticate and authorize on the server for every protected mutation, including Route Handlers.
+- Validate types, bounds, enums, UUIDs, emails, MIME types, and object keys before side effects.
+- Never trust client-submitted prices, totals, availability, payment status, booking status, permission lists, or actor ids.
+- Return clear, non-leaky errors. Do not return raw Postgres/PostgREST messages, stack traces, R2 bucket names, provider bodies, or secrets.
+- Connection-test and similar operator diagnostics must persist/return allowlisted classifications and fixed messages (`src/lib/media/r2-service.ts`).
+- Fail closed when a required persistence/audit step fails. Example: media connection-test recording failure returns a generic error and does not report success.
+- Auth redirect targets must stay on allowlists (see `src/app/auth/callback/route.ts`).
+
+## Rate limiting
+
+Implemented:
+- Shared limiter: `enforceRateLimit()` in `src/lib/security/rate-limit-enforce.ts`.
+- Auth/login/MFA/password-reset/B2B registration use `enforceRateLimit()`. If Upstash is missing, auth may fall back to process-local memory.
+- CMS media mutations use `enforceMediaRateLimit()`:
+  - operations: `presign`, `confirm`, `delete`, `update`, `reorder`, `storage-test`, `storage-settings`, `branding-upload`, `branding-clear`
+  - production: missing/unavailable Upstash **denies** the mutation
+  - local/dev/test: memory fallback is allowed
+- Call rate limits **after** permission checks and **before** the mutation.
+
+Incomplete, do not copy for new production-sensitive CMS mutations:
+- SMTP connection tests and some legacy MFA helpers still call in-memory `consumeRateLimit()`.
+- New CMS mutation rate limits should follow the media pattern (`enforceRateLimit` / `enforceMediaRateLimit` + production fail-closed where the operation is infrastructure-sensitive).
+
+## Audit logging
+
+Implemented:
+- Append-only `public.audit_logs`. Authenticated has `SELECT` only. Triggers block `UPDATE`/`DELETE`/`TRUNCATE`.
+- Trusted writer: `public.internal_write_audit_log(...)`. Client roles must not execute it.
+- Privileged RPCs write audit rows through that helper.
+- `cms_media_assets` mutations are audited in the same transaction by trigger `cms_media_assets_audit_changes` / `audit_cms_media_asset_changes()`. INSERT/UPDATE/DELETE map to `cms.media.upload` / `cms.media.update` / `cms.media.delete`. Actor comes from `auth.uid()`.
+- The old client RPC `admin_write_cms_media_audit_log` is removed. Do not restore it.
+- Media connection tests audit through `admin_record_cms_media_connection_test` with `{ ok, classification }` metadata.
+
+Mandatory:
+- Sensitive admin mutations must produce an audit row through a trusted RPC or same-transaction trigger.
+- Do not let the browser insert, update, or delete `audit_logs`.
+- Do not swallow audit failures on paths that currently raise.
+- Do not put secrets, raw provider errors, or unmasked PII in audit metadata.
+
+## File uploads and Cloudflare R2
+
+Implemented:
+- R2 is the only public/CMS object store. Do not use Supabase Storage for branding or public CMS media.
+- Server-only credentials in `R2_*`. Public URLs only through `src/lib/media/media-url.ts`.
+- Gallery uploads: permission check → `enforceMediaRateLimit` → size/MIME/settings checks → short-lived presigned PUT (`R2_PRESIGN_EXPIRES_SECONDS = 300`) → confirm with `HeadObject`, Content-Type/size checks, and magic-byte MIME verification (`detectMimeFromBytes` / `verifyUploadedObjectMime`).
+- Object keys are built and validated in `src/lib/media/object-keys.ts`. Reject `..` and unsafe keys.
+- Canonical DB field is the object key. Bucket listing is not the catalogue.
+- Branding may use trusted server-side `PutObject` after branding permission + media rate limit.
+- Never put passports/IDs in public R2. Private document storage is **planned** and unapproved.
+
+## Email
+
+- Every outbound email feature must add an `EMAIL_TEMPLATE_CATALOG` entry and send via `sendEmail({ category, templateKey, variables })`.
+- Do not call Resend/Postmark from feature code.
+- HTML is sanitized server-side in `src/lib/email/sanitize-email-html.ts`. Do not import `sanitize-html` into Client Components.
+- `contentAlreadyRendered` skips interpolation and still sanitizes HTML.
+
+## Secrets and environment variables
+
+- Document names in `.env.example`. Never commit real secrets.
+- Public keys only: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` / publishable key, `NEXT_PUBLIC_SITE_URL`.
+- Server-only, never `NEXT_PUBLIC_`: `SUPABASE_SERVICE_ROLE_KEY`, `R2_*`, `UPSTASH_REDIS_*`, `RESEND_API_KEY`, `POSTMARK_SERVER_TOKEN`, `SUPABASE_DB_URL`.
+- Read secrets through existing server helpers (`src/lib/env.ts`, R2/SMTP/Upstash loaders). Do not log them.
+- CMS Upstash settings page may show env status and run a connection test; credentials stay in env, not the database.
+
+## HTTP security headers
+
+Implemented:
+- Per-request nonce CSP in `src/proxy.ts` via `src/lib/security/csp.ts`.
+- Production `script-src` uses nonce + `strict-dynamic` and omits `unsafe-eval` / script `unsafe-inline`.
+- Root layout uses `export const instant = false` and `await connection()` so Next.js can stamp the nonce.
+- `style-src` currently keeps `'unsafe-inline'` because React inline styles are in use.
+- Other headers (`HSTS`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) live in `next.config.ts`.
+- Do not add a second static CSP in `next.config.ts`.
+
+## TypeScript, testing, and verification
+
+- `"strict": true`. No `any`, `@ts-ignore`, or `@ts-expect-error`.
+- Before finishing code changes: `npm run lint` for introduced issues; `npm test` when touching covered helpers; `npx tsc --noEmit` or `npm run build` when practical.
+- Security-sensitive SQL/app changes need focused tests that lock grants, RPC ACLs, permission helpers, and fail-closed behavior.
+- Live Supabase behavior is not proven until the operator applies `database-ngk-patch.sql` and runs the patch verification queries.
+
+## Planned / not implemented
+
+Do not document or code these as shipped:
+- Payment gateway, refunds, live inventory, supplier APIs, server-persisted cart/bookings
+- Full TMS/ERP modules
+- TOTP / WebAuthn MFA
+- Zod
+- Private passport/ID storage
+- Full i18n catalogs/locale routing
+- Centralized FX conversion
+- Partner external APIs
+
+When those land, extend this rule from the actual implementation.

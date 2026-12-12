@@ -286,6 +286,9 @@ export function mapSafeAdminError(error: SupabaseLikeError, fallback: string): s
     return "You do not have permission to perform this action.";
   }
   if (code === "P0001") {
+    if (message.includes("draft conflict")) {
+      return "Draft conflict: reload and retry.";
+    }
     if (message.includes("last active super admin")) {
       return "Cannot complete this change because at least one active Super Admin must remain.";
     }

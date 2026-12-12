@@ -38,7 +38,7 @@ describe("cms_media_assets trigger audit mapping", () => {
     assert.equal(TRIGGER_ACTIONS.DELETE, "cms.media.delete");
   });
 
-  for (const relativePath of ["database-ngk.sql", "database-ngk-patch.sql"]) {
+  for (const relativePath of ["database-ngk.sql"]) {
     it(`${relativePath} defines a same-transaction media audit trigger`, () => {
       const sql = readRepoFile(relativePath);
       const body = extractFunctionBody(sql, "audit_cms_media_asset_changes");

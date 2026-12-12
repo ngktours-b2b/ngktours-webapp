@@ -287,8 +287,9 @@
 
 :is(.search-page, .tours-search, .hotels-search, .transfers-search) :is(.category-result-body, .tour-result-body, .hotel-result-body, .transfer-result-body) h3 {
   margin: 0;
-  font-size: 1.125rem;
-  font-weight: 700;
+  font-size: var(--font-size-h4, 18px);
+  font-weight: var(--font-weight-heading, 700);
+  line-height: var(--line-height-heading, 1.2);
   color: #0f172a;
   overflow: hidden;
   text-overflow: ellipsis;

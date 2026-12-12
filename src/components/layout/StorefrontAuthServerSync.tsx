@@ -10,14 +10,16 @@ import type { VerifiedStorefrontUser } from "@/types/rbac";
  */
 export function StorefrontAuthServerSync({
   user,
+  checkedAuthUserId = null,
 }: {
   user: VerifiedStorefrontUser | null;
+  checkedAuthUserId?: string | null;
 }) {
-  const { setUser } = useStorefrontAuth();
+  const { syncServerUser } = useStorefrontAuth();
 
   useEffect(() => {
-    setUser(user);
-  }, [user, setUser]);
+    syncServerUser(user, checkedAuthUserId);
+  }, [user, checkedAuthUserId, syncServerUser]);
 
   return null;
 }

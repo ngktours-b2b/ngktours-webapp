@@ -12,8 +12,15 @@ export async function GET() {
   const {
     data: { session },
   } = await supabase.auth.getSession();
+  const accessToken = session?.access_token;
+  const verifiedUser = accessToken
+    ? (await supabase.auth.getUser(accessToken)).data.user
+    : null;
 
-  await clearMfaVerifiedState(session?.user.id, session?.access_token);
+  await clearMfaVerifiedState(verifiedUser?.id, accessToken, {
+    revokeAllSessions: true,
+    supabase,
+  });
   await supabase.auth.signOut({ scope: "global" });
   await clearMfaVerifiedState();
 

@@ -26,10 +26,22 @@
 /* Find-booking modal sheet (keep last for .fc-tile / .fm-pick overrides) */
 @import "../styles/common/modals/find-booking-modal.css";
 
+/* Tour/package price card mobile sticky bar + expandable sheet */
+@import "../styles/categories/tours/tour-price-card.css";
+
+/* Shared detail masonry photo gallery & lightbox (.tour-gallery*) */
+@import "../styles/common/gallery/masonry-gallery.css";
+
 @theme inline {
   --color-primary: #3b82f6;
   --color-background: #ffffff;
   --color-foreground: #1f2937;
-  --font-sans: var(--font-inter), "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui,
-    sans-serif;
+  --font-sans: var(--font-app), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Visual indicator for mock / not-yet-wired storefront presentation items */
+.mock-unwired {
+  outline: 1.5px dashed #ef4444;
+  outline-offset: -1px;
+  border-radius: 4px;
 }

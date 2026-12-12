@@ -1,23 +1,40 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
+import { cookies } from "next/headers";
 import { io } from "next/cache";
+import { redirect } from "next/navigation";
 import { SiteShell } from "@/components/layout/SiteShell";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { StorefrontAuthServerSync } from "@/components/layout/StorefrontAuthServerSync";
+import {
+  HomePageSkeleton,
+  ProductDetailSkeleton,
+  StorefrontPageSkeleton,
+} from "@/components/ui/PageSkeletons";
 import { CartProvider } from "@/components/cart/CartProvider";
-import { assertMfaSatisfied } from "@/lib/auth/mfa-gate";
 import { StorefrontAuthProvider } from "@/lib/auth/storefront-auth-context";
-import { getVerifiedStorefrontUserContext } from "@/lib/auth/staff-auth";
+import { StorefrontPreferencesProvider } from "@/lib/auth/storefront-preferences-context";
+import { canViewStorefrontPrices } from "@/lib/auth/storefront-prices";
+import { getCachedMfaVerifiedStorefrontUser } from "@/lib/auth/staff-auth";
 import { DEFAULT_BRANDING } from "@/lib/brand";
 import { brandingAssetUrl } from "@/lib/cms/branding-logo";
 import { loadBrandingSettings } from "@/lib/cms/branding";
+import { getCachedTypographySettings } from "@/lib/cms/typography";
+import { buildTypographyCssVars } from "@/lib/cms/typography-validation";
+import { buildStorefrontFeaturedCatalog } from "@/lib/catalog/load-storefront-featured-catalog";
+import { StorefrontFeaturedCatalogProvider } from "@/lib/catalog/storefront-featured-catalog-context";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { GlobalCountriesProvider } from "@/lib/global-items/countries/global-countries-context";
+import { loadEnabledGlobalCountries } from "@/lib/global-items/countries/load-countries";
+import { loadStorefrontLocaleCatalog } from "@/lib/i18n/load-storefront-locales";
+import { getRequestLocale } from "@/lib/i18n/request-locale";
+import { getCachedVerifiedAuthSession } from "@/lib/supabase/server";
+import { loadCachedPublishedCmsTours } from "@/lib/tours/load-published-tours";
+import { CURRENCY_COOKIE_NAME } from "@/types/currency";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
 
 export async function generateMetadata(): Promise<Metadata> {
-  await io();
   const { branding } = await loadBrandingSettings();
   const favicon = brandingAssetUrl(branding.faviconPath, branding.updatedAt);
   const mark = brandingAssetUrl(branding.logoMarkPath, branding.updatedAt);
@@ -35,61 +52,145 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-async function loadInitialStorefrontUser(): Promise<VerifiedStorefrontUser | null> {
+async function loadInitialStorefrontAuth(): Promise<{
+  initialUser: VerifiedStorefrontUser | null;
+  checkedAuthUserId: string | null;
+}> {
   if (!getOptionalSupabasePublicEnv()) {
-    return null;
+    return { initialUser: null, checkedAuthUserId: null };
   }
 
   try {
-    const supabase = await createSupabaseServerClient();
-    // Half-sessions (password OK, OTP pending) must not appear signed-in in the header.
-    const mfa = await assertMfaSatisfied(supabase);
-    if (!mfa.ok) return null;
-    return await getVerifiedStorefrontUserContext(supabase);
+    // getCachedMfaVerifiedStorefrontUser() internally calls getCachedVerifiedAuthSession()
+    // first, so both share the single per-request getUser(access_token) round-trip.
+    const initialUser = await getCachedMfaVerifiedStorefrontUser();
+    const { user: verifiedAuthUser } = await getCachedVerifiedAuthSession();
+    return {
+      initialUser,
+      checkedAuthUserId: verifiedAuthUser?.id ?? null,
+    };
   } catch {
-    return null;
+    return { initialUser: null, checkedAuthUserId: null };
   }
 }
 
-/**
- * Auth + branding are request-time (cookies / Supabase). Keep them in a low
- * Suspense island so the page body `{children}` is never painted twice.
- */
-async function PublicHeader() {
-  // Exclude cookie/MFA wall-clock checks from the prerender shell (Cache Components).
+async function PublicStorefrontFrame({ children }: { children: ReactNode }) {
   await io();
 
-  const [initialUser, brandingResult] = await Promise.all([
-    loadInitialStorefrontUser(),
+  const [
+    auth,
+    brandingResult,
+    catalog,
+    requestLocale,
+    jar,
+    globalCountries,
+    publishedTours,
+  ] = await Promise.all([
+    loadInitialStorefrontAuth(),
     loadBrandingSettings(),
+    loadStorefrontLocaleCatalog(),
+    getRequestLocale(),
+    cookies(),
+    loadEnabledGlobalCountries(),
+    loadCachedPublishedCmsTours(),
   ]);
 
+  const enabledCodes = new Set(catalog.languages.map((l) => l.code));
+  if (
+    requestLocale.locale !== catalog.defaultLanguageCode &&
+    !enabledCodes.has(requestLocale.locale)
+  ) {
+    redirect(requestLocale.pathnameWithoutLocale || "/");
+  }
+
+  const canViewPrices = canViewStorefrontPrices(auth.initialUser);
+  const featuredCatalog = buildStorefrontFeaturedCatalog(
+    publishedTours,
+    canViewPrices,
+    requestLocale.locale,
+  );
+  const currencyCookie = jar.get(CURRENCY_COOKIE_NAME)?.value;
+  const initialCurrencyCode =
+    canViewPrices &&
+    currencyCookie &&
+    catalog.selectableCurrencies.some((c) => c.code === currencyCookie)
+      ? currencyCookie
+      : catalog.defaultCurrencyCode;
+
   return (
-    <>
-      <StorefrontAuthServerSync user={initialUser} />
-      <SiteHeader branding={brandingResult.branding} />
-    </>
+    <StorefrontPreferencesProvider
+      locale={requestLocale.locale}
+      languages={catalog.languages}
+      currencies={catalog.currencies}
+      selectableCurrencies={catalog.selectableCurrencies}
+      initialCurrencyCode={initialCurrencyCode}
+      canViewPrices={canViewPrices}
+      defaultLanguageCode={catalog.defaultLanguageCode}
+    >
+      <StorefrontFeaturedCatalogProvider value={featuredCatalog}>
+        <GlobalCountriesProvider countries={globalCountries.countries}>
+          <StorefrontAuthServerSync
+            user={auth.initialUser}
+            checkedAuthUserId={auth.checkedAuthUserId}
+          />
+          <SiteHeader branding={brandingResult.branding} />
+          <main className="flex-1">{children}</main>
+          <SiteFooter branding={brandingResult.branding} />
+        </GlobalCountriesProvider>
+      </StorefrontFeaturedCatalogProvider>
+    </StorefrontPreferencesProvider>
   );
 }
 
-async function PublicFooter() {
-  const { branding } = await loadBrandingSettings();
-  return <SiteFooter branding={branding} />;
+function renderRouteFallbackSkeleton(pathnameWithoutLocale: string) {
+  if (pathnameWithoutLocale === "/") {
+    return <HomePageSkeleton />;
+  }
+  if (/^\/tours\/(?!search$|booking(?:\/|$))[^/]+$/.test(pathnameWithoutLocale)) {
+    return <ProductDetailSkeleton variant="tour" />;
+  }
+  if (/^\/packages\/(?!search$|booking(?:\/|$))[^/]+$/.test(pathnameWithoutLocale)) {
+    return <ProductDetailSkeleton variant="package" />;
+  }
+  if (/^\/NGK-hotels\/(?!search$|booking(?:\/|$))[^/]+$/.test(pathnameWithoutLocale)) {
+    return <ProductDetailSkeleton variant="hotel" />;
+  }
+  if (/^\/transfers\/(?!search$|booking(?:\/|$))[^/]+$/.test(pathnameWithoutLocale)) {
+    return <ProductDetailSkeleton variant="transfer" />;
+  }
+  return <StorefrontPageSkeleton />;
 }
 
-export default function PublicLayout({ children }: { children: ReactNode }) {
+export default async function PublicLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const [{ pathnameWithoutLocale }, typographyResult] = await Promise.all([
+    getRequestLocale(),
+    getCachedTypographySettings(),
+  ]);
+  const storefrontTypographyStyle = buildTypographyCssVars(
+    typographyResult.settings.storefront,
+  );
+
   return (
     <CartProvider>
       <StorefrontAuthProvider initialUser={null}>
-        <SiteShell>
-          <Suspense fallback={<SiteHeader branding={DEFAULT_BRANDING} />}>
-            <PublicHeader />
+        <SiteShell typographyStyle={storefrontTypographyStyle}>
+          <Suspense
+            fallback={
+              <>
+                <SiteHeader branding={DEFAULT_BRANDING} />
+                <main className="flex-1">
+                  {renderRouteFallbackSkeleton(pathnameWithoutLocale)}
+                </main>
+              </>
+            }
+          >
+            <PublicStorefrontFrame>{children}</PublicStorefrontFrame>
           </Suspense>
-          <main className="flex-1">{children}</main>
         </SiteShell>
-        <Suspense fallback={<SiteFooter branding={DEFAULT_BRANDING} />}>
-          <PublicFooter />
-        </Suspense>
       </StorefrontAuthProvider>
     </CartProvider>
   );

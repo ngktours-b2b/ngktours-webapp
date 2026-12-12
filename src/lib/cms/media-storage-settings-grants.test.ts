@@ -30,20 +30,12 @@ describe("cms_media_storage_settings authenticated UPDATE revoke", () => {
     );
   });
 
-  it("operator patch re-asserts SELECT and revokes authenticated UPDATE", () => {
-    const patch = readRepoFile("database-ngk-patch.sql");
-    assert.match(
-      patch,
-      /GRANT SELECT ON public\.cms_media_storage_settings TO authenticated;/,
-    );
-    assert.match(
-      patch,
-      /REVOKE UPDATE ON public\.cms_media_storage_settings FROM PUBLIC, anon, authenticated;/,
-    );
-    assert.match(patch, /cms_media_assets_audit_changes/);
-    assert.match(patch, /admin_record_cms_media_connection_test/);
-    assert.match(patch, /cms_destinations_insert_managers/);
-    assert.match(patch, /admin_update_cms_smtp_provider/);
+  it("full schema preserves media audit trigger, connection-test RPC, destinations RLS, and SMTP RPC", () => {
+    const sql = readRepoFile("database-ngk.sql");
+    assert.match(sql, /cms_media_assets_audit_changes/);
+    assert.match(sql, /admin_record_cms_media_connection_test/);
+    assert.match(sql, /cms_destinations_insert_managers/);
+    assert.match(sql, /admin_update_cms_smtp_provider/);
   });
 
   it("settings saves still use the SECURITY DEFINER RPC", () => {

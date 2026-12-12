@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { io } from "next/cache";
 import { BRAND_NAME } from "@/lib/brand";
 import { brandingAssetUrl } from "@/lib/cms/branding-logo";
 import { loadBrandingSettings } from "@/lib/cms/branding";
@@ -9,7 +8,6 @@ import { loadBrandingSettings } from "@/lib/cms/branding";
 // booking/invoice provider layouts, not the staff dashboard shell.
 
 export async function generateMetadata(): Promise<Metadata> {
-  await io();
   const { branding } = await loadBrandingSettings();
   const favicon = brandingAssetUrl(branding.faviconPath, branding.updatedAt);
   const mark = brandingAssetUrl(branding.logoMarkPath, branding.updatedAt);

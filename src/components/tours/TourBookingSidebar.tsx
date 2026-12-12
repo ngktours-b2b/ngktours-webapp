@@ -3,15 +3,30 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  createStorefrontTourBookingAction,
+  evaluateStorefrontTourBookingAction,
+} from "@/app/(public)/tours/booking-engine-actions";
 import { useCart } from "@/components/cart/CartProvider";
+import { SignInForPrices } from "@/components/storefront/SignInForPrices";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { TourDatePicker } from "@/components/tours/TourDatePicker";
+import { isPricedTour, type PublicTour } from "@/lib/catalog/public-cards";
 import { formatMoney, partyLabel } from "@/lib/tours/pricing";
+import type {
+  BookingPaymentMethod,
+  BookingRecord,
+  TourExtraItem,
+  TourPriceQuoteResult,
+} from "@/types/booking-engine";
 import type { Tour, TourDeparture } from "@/types/tours";
 
 type Props = {
-  tour: Tour;
+  tour: Tour | PublicTour;
   departures: TourDeparture[];
+  canViewPrices?: boolean;
+  cmsTourId?: string | null;
+  detailPath?: string;
   initialDate?: string;
   initialAdults?: number;
   initialChildren?: number;
@@ -26,7 +41,7 @@ type TourExtra = {
 
 const MAX_INFANTS = 4;
 
-function durationLabel(tour: Tour): string {
+function durationLabel(tour: Tour | PublicTour): string {
   if (tour.durationDays <= 1 && tour.durationNights === 0) return "1 Day";
   if (tour.durationNights > 0) {
     return `${tour.durationDays}D / ${tour.durationNights}N`;
@@ -91,12 +106,28 @@ function PaxStepper({
 export function TourBookingSidebar({
   tour,
   departures,
+  canViewPrices = false,
+  cmsTourId = null,
+  detailPath,
   initialDate,
   initialAdults = 1,
   initialChildren = 0,
 }: Props) {
   const router = useRouter();
   const { addItem } = useCart();
+  const isEngineTour = Boolean(canViewPrices && cmsTourId);
+  const pricedTour = canViewPrices && isPricedTour(tour) ? tour : null;
+  const isMockPricing = !isEngineTour && !isPricedTour(tour) && tour.isMockPricing === true;
+  const priceBadgeText = isPricedTour(tour)
+    ? "Best Value"
+    : tour.showPriceBadge === true
+      ? (tour.priceBadgeText ?? "").trim()
+      : "";
+  const priceTooltip = isPricedTour(tour)
+    ? "Per person · taxes included"
+    : (tour.priceTooltip ?? "").trim();
+  const resolvedDetailPath = detailPath ?? `/tours/${tour.slug}`;
+
   const [cartAdded, setCartAdded] = useState(false);
   const [date, setDate] = useState(initialDate || "");
   const [adults, setAdults] = useState(Math.min(Math.max(1, initialAdults), tour.maxAdults));
@@ -112,35 +143,123 @@ export function TourBookingSidebar({
   };
   const [error, setError] = useState<string | null>(null);
 
-  const extras = useMemo<TourExtra[]>(
-    () => [
+  // Live Central Engine state (Availability + Pricing + Booking) for CMS tours
+  const [engineLoading, setEngineLoading] = useState(false);
+  const [engineAvailable, setEngineAvailable] = useState<boolean | null>(null);
+  const [engineQuote, setEngineQuote] = useState<Extract<TourPriceQuoteResult, { ok: true }> | null>(null);
+  const [engineExtrasConfig, setEngineExtrasConfig] = useState<TourExtraItem[]>([]);
+  const [engineCheckoutOpen, setEngineCheckoutOpen] = useState(false);
+  const [engineSubmitting, setEngineSubmitting] = useState(false);
+  const [engineLeadName, setEngineLeadName] = useState("");
+  const [engineLeadEmail, setEngineLeadEmail] = useState("");
+  const [engineLeadPhone, setEngineLeadPhone] = useState("");
+  const [enginePaymentMethod, setEnginePaymentMethod] =
+    useState<BookingPaymentMethod>("bank_transfer");
+  const [engineIdempotencyKey, setEngineIdempotencyKey] = useState<string>("");
+  const [engineConfirmed, setEngineConfirmed] = useState<{
+    booking: BookingRecord;
+    paymentMessage: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isEngineTour || !cmsTourId || !date) {
+      return;
+    }
+
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setEngineLoading(true);
+      setError(null);
+    });
+
+    evaluateStorefrontTourBookingAction({
+      tourId: cmsTourId,
+      serviceDate: date,
+      adults,
+      children,
+      infants,
+      selectedExtras: selectedExtras.map((extraId) => ({ extraId, quantity: 1 })),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.availableExtras) {
+          setEngineExtrasConfig(res.availableExtras);
+        }
+        if (!res.ok) {
+          setEngineAvailable(res.available ?? null);
+          setEngineQuote(null);
+          setError(res.error ?? "Unable to evaluate pricing for this date.");
+          return;
+        }
+        if (res.available === false) {
+          setEngineAvailable(false);
+          setEngineQuote(null);
+          setError(res.availability?.reason ?? "Selected date is unavailable.");
+          return;
+        }
+        setEngineAvailable(true);
+        setEngineQuote(res.quote ?? null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setEngineQuote(null);
+        setError("Unable to evaluate availability and pricing right now.");
+      })
+      .finally(() => {
+        if (!cancelled) setEngineLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isEngineTour, cmsTourId, date, adults, children, infants, selectedExtras]);
+
+  const activeEngineQuote = isEngineTour && date ? engineQuote : null;
+  const activeEngineAvailable = isEngineTour && date ? engineAvailable : null;
+  const displayCurrency = activeEngineQuote?.currencyCode ?? (pricedTour ? pricedTour.currency : "USD");
+
+  const MOCK_ADULT_PRICE = 120;
+  const MOCK_CHILD_PRICE = 85;
+  const mockOutlineClass = "mock-unwired";
+
+  const extras = useMemo<TourExtra[]>(() => {
+    if (isEngineTour) {
+      return engineExtrasConfig.map((e) => ({
+        id: e.id,
+        label: e.name,
+        hint: e.description || "Optional tour extra",
+        price: e.unitPriceMinor / 100,
+      }));
+    }
+    const baseAdult = pricedTour ? pricedTour.priceAdult : MOCK_ADULT_PRICE;
+    return [
       {
         id: "entry-ticket",
         label: "Entry Ticket",
         hint: "Attraction admission per adult",
-        price: Math.max(25, Math.round(tour.priceAdult * 0.18)),
+        price: Math.max(25, Math.round(baseAdult * 0.18)),
       },
       {
         id: "hotel-pickup",
         label: "Hotel Pickup",
         hint: "Private transfer from hotel",
-        price: Math.max(35, Math.round(tour.priceAdult * 0.22)),
+        price: Math.max(35, Math.round(baseAdult * 0.22)),
       },
       {
         id: "lunch",
         label: "Lunch Upgrade",
         hint: "Set menu lunch included",
-        price: Math.max(18, Math.round(tour.priceAdult * 0.12)),
+        price: Math.max(18, Math.round(baseAdult * 0.12)),
       },
       {
         id: "photo-package",
         label: "Photo Package",
         hint: "Professional digital photos",
-        price: Math.max(15, Math.round(tour.priceAdult * 0.1)),
+        price: Math.max(15, Math.round(baseAdult * 0.1)),
       },
-    ],
-    [tour.priceAdult],
-  );
+    ];
+  }, [isEngineTour, engineExtrasConfig, pricedTour]);
 
   const availableDates = useMemo(() => departures.map((d) => d.date), [departures]);
 
@@ -149,16 +268,28 @@ export function TourBookingSidebar({
     return departures.find((d) => d.date === date);
   }, [departures, date]);
 
-  const adultUnit = selected?.priceAdult ?? tour.priceAdult;
-  const childUnit = selected?.priceChild ?? tour.priceChild;
+  const adultUnit = activeEngineQuote
+    ? activeEngineQuote.adultUnitMinor / 100
+    : pricedTour
+      ? (selected?.priceAdult ?? pricedTour.priceAdult)
+      : MOCK_ADULT_PRICE;
+  const childUnit = activeEngineQuote
+    ? activeEngineQuote.childUnitMinor / 100
+    : pricedTour
+      ? (selected?.priceChild ?? pricedTour.priceChild)
+      : MOCK_CHILD_PRICE;
   const infantUnit = 0;
   const adultTotal = adultUnit * adults;
   const childTotal = childUnit * children;
   const infantTotal = infantUnit * infants;
-  const extrasTotal = extras
-    .filter((extra) => selectedExtras.includes(extra.id))
-    .reduce((sum, extra) => sum + extra.price, 0);
-  const total = adultTotal + childTotal + infantTotal + extrasTotal;
+  const extrasTotal = activeEngineQuote
+    ? activeEngineQuote.extrasMinor / 100
+    : extras
+        .filter((extra) => selectedExtras.includes(extra.id))
+        .reduce((sum, extra) => sum + extra.price, 0);
+  const total = activeEngineQuote
+    ? activeEngineQuote.totalMinor / 100
+    : adultTotal + childTotal + infantTotal + extrasTotal;
 
   const setAdultsClamped = (n: number) => setAdults(Math.min(tour.maxAdults, Math.max(1, n)));
   const setChildrenClamped = (n: number) => setChildren(Math.min(tour.maxChildren, Math.max(0, n)));
@@ -193,20 +324,21 @@ export function TourBookingSidebar({
   };
 
   const buildCartItem = () => {
+    if (!pricedTour) return null;
     const chosenExtras = extras.filter((extra) => selectedExtras.includes(extra.id));
     return {
-      id: `tour:${tour.slug}:${date}`,
+      id: `tour:${pricedTour.slug}:${date}`,
       category: "tour" as const,
       categoryLabel: "Tour",
-      title: tour.title,
-      subtitle: tour.location,
-      slug: tour.slug,
-      href: `/tours/${tour.slug}`,
-      image: tour.image,
-      currency: tour.currency,
+      title: pricedTour.title,
+      subtitle: pricedTour.location,
+      slug: pricedTour.slug,
+      href: `/tours/${pricedTour.slug}`,
+      image: pricedTour.image,
+      currency: pricedTour.currency,
       dateLabel: date,
       meta: [
-        { icon: "schedule", label: "Duration", value: durationLabel(tour) },
+        { icon: "schedule", label: "Duration", value: durationLabel(pricedTour) },
         ...(chosenExtras.length
           ? [{ icon: "add_circle", label: "Extras", value: chosenExtras.map((e) => e.label).join(", ") }]
           : []),
@@ -217,10 +349,10 @@ export function TourBookingSidebar({
       childPrice: childUnit,
       editableGuests: extrasTotal === 0,
       fixedTotal: extrasTotal > 0 ? total : undefined,
-      unitNote: `${unitMoney(tour.currency, adultUnit)} / adult`,
+      unitNote: `${unitMoney(pricedTour.currency, adultUnit)} / adult`,
       details: {
         date,
-        duration: durationLabel(tour),
+        duration: durationLabel(pricedTour),
         extras: chosenExtras.map((e) => e.label).join(", ") || undefined,
       },
     };
@@ -243,16 +375,100 @@ export function TourBookingSidebar({
   }, [mobileOpen]);
 
   const bookNow = () => {
+    if (isEngineTour) {
+      if (!date) {
+        setError("Please select a start date");
+        return;
+      }
+      if (activeEngineAvailable === false || !activeEngineQuote) {
+        setError("Please choose an available date with valid pricing.");
+        return;
+      }
+      setError(null);
+      setEngineConfirmed(null);
+      setEngineIdempotencyKey(
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `tour-${cmsTourId}-${date}-${Date.now()}`,
+      );
+      setEngineCheckoutOpen(true);
+      return;
+    }
+    if (!pricedTour) return;
     if (!validateDate()) return;
-    addItem(buildCartItem());
+    const item = buildCartItem();
+    if (!item) return;
+    addItem(item);
     setMobileOpen(false);
     router.push("/cart");
   };
 
+  const submitEngineBooking = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!cmsTourId || !date || engineSubmitting) return;
+    setError(null);
+    setEngineSubmitting(true);
+    try {
+      const res = await createStorefrontTourBookingAction({
+        tourId: cmsTourId,
+        tourTitle: tour.title,
+        tourSlug: tour.slug,
+        serviceDate: date,
+        adults,
+        children,
+        infants,
+        selectedExtras: selectedExtras.map((extraId) => ({ extraId, quantity: 1 })),
+        leadGuestName: engineLeadName,
+        leadGuestEmail: engineLeadEmail,
+        leadGuestPhone: engineLeadPhone,
+        paymentMethod: enginePaymentMethod,
+        idempotencyKey: engineIdempotencyKey,
+      });
+      if (!res.ok || !res.booking) {
+        setError(res.error ?? "Unable to create booking.");
+        return;
+      }
+      setEngineConfirmed({
+        booking: res.booking,
+        paymentMessage: res.paymentMessage ?? "Booking recorded.",
+      });
+      setEngineCheckoutOpen(false);
+    } catch {
+      setError("Unable to submit booking right now.");
+    } finally {
+      setEngineSubmitting(false);
+    }
+  };
+
   const addToCart = () => {
+    if (!pricedTour) return;
     if (!validateDate()) return;
-    addItem(buildCartItem());
+    const item = buildCartItem();
+    if (!item) return;
+    addItem(item);
     setCartAdded(true);
+  };
+
+  const renderPriceValue = (amount: number) => {
+    if (pricedTour) {
+      return unitMoney(pricedTour.currency, amount);
+    }
+    if (!canViewPrices) {
+      return (
+        <span className="inline-flex items-center gap-1">
+          <span>{displayCurrency}</span>
+          <SignInForPrices iconOnly nextPath={resolvedDetailPath} />
+        </span>
+      );
+    }
+    return (
+      <span
+        className={isMockPricing ? `px-1 ${mockOutlineClass}` : undefined}
+        title={isMockPricing ? "Mock price — pricing engine not wired yet" : undefined}
+      >
+        {unitMoney(displayCurrency, amount)}
+      </span>
+    );
   };
 
   return (
@@ -268,7 +484,13 @@ export function TourBookingSidebar({
         >
           <div className="td-mobile-bar-price">
             <span className="td-mobile-bar-from">Total</span>
-            <strong>{formatMoney(tour.currency, total)}</strong>
+            <strong>
+              {pricedTour
+                ? formatMoney(pricedTour.currency, total)
+                : !canViewPrices
+                  ? `${displayCurrency} •••`
+                  : `${displayCurrency} —`}
+            </strong>
           </div>
           <div className="td-mobile-bar-meta">
             <span>{durationLabel(tour)}</span>
@@ -299,7 +521,14 @@ export function TourBookingSidebar({
         <div className="td-mobile-sheet-head">
           <div className="td-mobile-sheet-title">
             <strong>Book This Tour</strong>
-            <span>{formatMoney(tour.currency, total)} · {partyLabel(adults, children)}</span>
+            <span>
+              {pricedTour
+                ? formatMoney(pricedTour.currency, total)
+                : !canViewPrices
+                  ? "Sign in for prices"
+                  : `${displayCurrency} — (Not wired)`}{" "}
+              · {partyLabel(adults, children)}
+            </span>
           </div>
           <button
             type="button"
@@ -313,10 +542,12 @@ export function TourBookingSidebar({
 
         <div className="td-price-card-head">
           <div className="td-price-card-meta">
-            <span className="td-best-value">
-              <MaterialIcon name="local_fire_department" className="!text-[12px]" />
-              Best Value
-            </span>
+            {priceBadgeText ? (
+              <span className="td-best-value">
+                <MaterialIcon name="local_fire_department" className="!text-[12px]" />
+                {priceBadgeText}
+              </span>
+            ) : null}
             <span className="td-duration">
               <MaterialIcon name="schedule" className="!text-[14px]" />
               {durationLabel(tour)}
@@ -329,20 +560,29 @@ export function TourBookingSidebar({
             <div className="td-split-price">
               <span className="td-split-label">Adult (18+)</span>
               <div className="td-split-amount">
-                <span className="from">From</span> {unitMoney(tour.currency, adultUnit)}
+                <span className="from">From</span> {renderPriceValue(adultUnit)}
               </div>
             </div>
             <div className="td-split-price">
               <span className="td-split-label">Child (2-17)</span>
               <div className="td-split-amount">
-                <span className="from">From</span> {unitMoney(tour.currency, childUnit)}
+                <span className="from">From</span> {renderPriceValue(childUnit)}
               </div>
             </div>
           </div>
+          {priceTooltip ? (
+            <p className="mt-2 flex items-center gap-1 text-[11px] text-white/80">
+              <MaterialIcon name="info" className="!text-[14px]" />
+              <span>{priceTooltip}</span>
+            </p>
+          ) : null}
         </div>
 
         <div className="td-price-card-body">
-          <div className="td-field">
+          <div
+            className={`td-field ${isMockPricing ? `p-1.5 ${mockOutlineClass}` : ""}`}
+            title={isMockPricing ? "Mock availability — booking engine not wired yet" : undefined}
+          >
             <label htmlFor="start_date">Start Date</label>
             <TourDatePicker
               id="start_date"
@@ -355,7 +595,11 @@ export function TourBookingSidebar({
               availableDates={availableDates}
               placeholder="Select date"
             />
-            <p className="td-field-hint">Only available departure dates can be chosen.</p>
+            <p className="td-field-hint">
+              {pricedTour
+                ? "Only available departure dates can be chosen."
+                : "Availability calendar is not wired yet."}
+            </p>
           </div>
 
           <div className="td-pax-list">
@@ -366,7 +610,15 @@ export function TourBookingSidebar({
                   Adults
                 </div>
                 <div className="td-pax-sub">
-                  Age 18+ · <span>{unitMoney(tour.currency, adultUnit)}</span>
+                  Age 18+ ·{" "}
+                  <span
+                    className={
+                      canViewPrices && isMockPricing ? `px-1 ${mockOutlineClass}` : undefined
+                    }
+                    title={canViewPrices && isMockPricing ? "Mock price — not wired yet" : undefined}
+                  >
+                    {canViewPrices ? unitMoney(displayCurrency, adultUnit) : "Hidden"}
+                  </span>
                 </div>
               </div>
               <PaxStepper
@@ -385,7 +637,15 @@ export function TourBookingSidebar({
                   Children
                 </div>
                 <div className="td-pax-sub">
-                  Age 2-17 · <span>{unitMoney(tour.currency, childUnit)}</span>
+                  Age 2-17 ·{" "}
+                  <span
+                    className={
+                      canViewPrices && isMockPricing ? `px-1 ${mockOutlineClass}` : undefined
+                    }
+                    title={canViewPrices && isMockPricing ? "Mock price — not wired yet" : undefined}
+                  >
+                    {canViewPrices ? unitMoney(displayCurrency, childUnit) : "Hidden"}
+                  </span>
                 </div>
               </div>
               <PaxStepper
@@ -457,13 +717,21 @@ export function TourBookingSidebar({
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={!pricedTour}
                         onChange={() => toggleExtra(extra.id)}
                       />
                       <span className="td-extra-copy">
                         <strong>{extra.label}</strong>
                         <small>{extra.hint}</small>
                       </span>
-                      <span className="td-extra-price">+{unitMoney(tour.currency, extra.price)}</span>
+                      <span
+                        className={`td-extra-price ${canViewPrices && isMockPricing ? `px-1 ${mockOutlineClass}` : ""}`}
+                        title={canViewPrices && isMockPricing ? "Mock extra — not wired yet" : undefined}
+                      >
+                        {canViewPrices
+                          ? `+${unitMoney(displayCurrency, extra.price)}`
+                          : "Hidden"}
+                      </span>
                     </label>
                   );
                 })}
@@ -486,38 +754,52 @@ export function TourBookingSidebar({
             </button>
             {breakdownOpen ? (
               <div className="td-breakdown-panel">
-                <div className="td-breakdown-row">
-                  <span>
-                    Adults ({adults} × {formatMoney(tour.currency, adultUnit)})
-                  </span>
-                  <strong>{formatMoney(tour.currency, adultTotal)}</strong>
-                </div>
-                {children > 0 ? (
-                  <div className="td-breakdown-row">
-                    <span>
-                      Children ({children} × {formatMoney(tour.currency, childUnit)})
-                    </span>
-                    <strong>{formatMoney(tour.currency, childTotal)}</strong>
-                  </div>
-                ) : null}
-                {infants > 0 ? (
-                  <div className="td-breakdown-row">
-                    <span>Infants ({infants} × Free)</span>
-                    <strong>{formatMoney(tour.currency, 0)}</strong>
-                  </div>
-                ) : null}
-                {extras
-                  .filter((extra) => selectedExtras.includes(extra.id))
-                  .map((extra) => (
-                    <div key={extra.id} className="td-breakdown-row">
-                      <span>{extra.label}</span>
-                      <strong>{formatMoney(tour.currency, extra.price)}</strong>
+                {canViewPrices ? (
+                  <>
+                    <div className="td-breakdown-row">
+                      <span>
+                        Adults ({adults} × {formatMoney(displayCurrency, adultUnit)})
+                      </span>
+                      <strong className={isMockPricing ? `px-1 ${mockOutlineClass}` : undefined}>
+                        {formatMoney(displayCurrency, adultTotal)}
+                      </strong>
                     </div>
-                  ))}
-                <div className="td-breakdown-row is-muted">
-                  <span>Taxes & Service Fees</span>
-                  <em>Included</em>
-                </div>
+                    {children > 0 ? (
+                      <div className="td-breakdown-row">
+                        <span>
+                          Children ({children} × {formatMoney(displayCurrency, childUnit)})
+                        </span>
+                        <strong className={isMockPricing ? `px-1 ${mockOutlineClass}` : undefined}>
+                          {formatMoney(displayCurrency, childTotal)}
+                        </strong>
+                      </div>
+                    ) : null}
+                    {infants > 0 ? (
+                      <div className="td-breakdown-row">
+                        <span>Infants ({infants} × Free)</span>
+                        <strong>{formatMoney(displayCurrency, 0)}</strong>
+                      </div>
+                    ) : null}
+                    {extras
+                      .filter((extra) => selectedExtras.includes(extra.id))
+                      .map((extra) => (
+                        <div key={extra.id} className="td-breakdown-row">
+                          <span>{extra.label}</span>
+                          <strong className={isMockPricing ? `px-1 ${mockOutlineClass}` : undefined}>
+                            {formatMoney(displayCurrency, extra.price)}
+                          </strong>
+                        </div>
+                      ))}
+                    <div className="td-breakdown-row is-muted">
+                      <span>Taxes &amp; Service Fees</span>
+                      <em>Included</em>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Sign in with an approved B2B agent or staff account to view price breakdown.
+                  </p>
+                )}
               </div>
             ) : null}
           </div>
@@ -527,7 +809,23 @@ export function TourBookingSidebar({
               <span className="td-total-label">Total Amount</span>
               <span className="td-total-party">{partyLabel(adults, children, infants)}</span>
             </div>
-            <div className="sum">{formatMoney(tour.currency, total)}</div>
+            <div className="sum">
+              {pricedTour ? (
+                formatMoney(pricedTour.currency, total)
+              ) : !canViewPrices ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-sm font-semibold text-slate-500">{displayCurrency}</span>
+                  <SignInForPrices iconOnly nextPath={resolvedDetailPath} />
+                </span>
+              ) : (
+                <span
+                  className={isMockPricing ? `px-1 ${mockOutlineClass}` : undefined}
+                  title={isMockPricing ? "Mock total — pricing engine not wired yet" : undefined}
+                >
+                  {formatMoney(displayCurrency, total)}
+                </span>
+              )}
+            </div>
           </div>
 
           {error ? <p className="td-book-error">{error}</p> : null}
@@ -538,16 +836,133 @@ export function TourBookingSidebar({
             </div>
           ) : null}
 
-          <div className="td-actions">
-            <button type="button" className="td-book" onClick={bookNow}>
-              <MaterialIcon name="event_available" className="!text-[18px]" />
-              <span>Book Now</span>
-            </button>
-            <button type="button" className="td-cart" onClick={addToCart}>
-              <MaterialIcon name="add_shopping_cart" className="!text-[18px]" />
-              <span>{cartAdded ? "Added" : "Add to Cart"}</span>
-            </button>
-          </div>
+          {!canViewPrices ? (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+              <SignInForPrices compact nextPath={resolvedDetailPath} />
+            </div>
+          ) : (
+            <>
+              <div
+                className={`td-actions ${isMockPricing ? `p-1 ${mockOutlineClass}` : ""}`}
+                title={isMockPricing ? "Booking & cart actions are not wired yet" : undefined}
+              >
+                <button
+                  type="button"
+                  className="td-book disabled:cursor-not-allowed disabled:opacity-75"
+                  disabled={
+                    isEngineTour
+                      ? engineLoading || !date || activeEngineAvailable === false || !activeEngineQuote
+                      : !pricedTour
+                  }
+                  onClick={bookNow}
+                  title={
+                    !isEngineTour && !pricedTour
+                      ? "Booking is not wired yet"
+                      : isEngineTour && !date
+                        ? "Select a travel date to calculate pricing and book"
+                        : undefined
+                  }
+                >
+                  <MaterialIcon name="event_available" className="!text-[18px]" />
+                  <span>{engineLoading ? "Checking..." : "Book Now"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="td-cart disabled:cursor-not-allowed disabled:opacity-75"
+                  disabled={!pricedTour}
+                  onClick={addToCart}
+                  title={!pricedTour ? "Cart is not wired yet" : undefined}
+                >
+                  <MaterialIcon name="add_shopping_cart" className="!text-[18px]" />
+                  <span>{cartAdded ? "Added" : "Add to Cart"}</span>
+                </button>
+              </div>
+
+              {isEngineTour && engineCheckoutOpen ? (
+                <form
+                  onSubmit={submitEngineBooking}
+                  className="mt-3 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                >
+                  <p className="font-semibold text-slate-900">Complete Tour Booking</p>
+                  <label className="block">
+                    <span className="text-slate-600">Lead Guest Full Name</span>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={160}
+                      value={engineLeadName}
+                      onChange={(e) => setEngineLeadName(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-600">Lead Guest Email</span>
+                    <input
+                      type="email"
+                      required
+                      value={engineLeadEmail}
+                      onChange={(e) => setEngineLeadEmail(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-600">Phone</span>
+                    <input
+                      type="tel"
+                      maxLength={40}
+                      value={engineLeadPhone}
+                      onChange={(e) => setEngineLeadPhone(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-600">Payment Method</span>
+                    <select
+                      value={enginePaymentMethod}
+                      onChange={(e) =>
+                        setEnginePaymentMethod(e.target.value as BookingPaymentMethod)
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                    >
+                      <option value="bank_transfer">Bank Transfer (Staff Verification)</option>
+                      <option value="bnpl">BNPL — Reserve Now, Pay Later</option>
+                      <option value="gateway">Online Payment Gateway (Pending Verification)</option>
+                    </select>
+                  </label>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={engineSubmitting}
+                      className="flex-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                    >
+                      {engineSubmitting ? "Creating Booking..." : "Confirm Booking Request"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEngineCheckoutOpen(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
+              {engineConfirmed ? (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                  <p className="font-semibold">
+                    Reference: {engineConfirmed.booking.bookingReference}
+                  </p>
+                  <p className="mt-1">
+                    Booking Status: <strong>{engineConfirmed.booking.bookingStatus}</strong> ·
+                    Payment Status: <strong>{engineConfirmed.booking.paymentStatus}</strong>
+                  </p>
+                  <p className="mt-1 text-emerald-800">{engineConfirmed.paymentMessage}</p>
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
 
         <div className="td-trust">

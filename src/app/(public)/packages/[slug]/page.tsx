@@ -1,6 +1,7 @@
 import "@/styles/common/gallery/masonry-gallery.css";
 import "@/styles/common/detail/category-detail.css";
 import "@/styles/common/price-cards/price-card.css";
+import "@/styles/categories/tours/tour-price-card.css";
 
 import type { Metadata } from "next";
 import { ProductDetailPageShell } from "@/components/tours/ProductDetailPage";

@@ -93,7 +93,8 @@ export async function verifyLoginOtpAction(
     data: { session },
   } = await supabase.auth.getSession();
 
-  if (!session?.user || session.user.id !== challenge.userId || !session.access_token) {
+  const accessToken = session?.access_token ?? null;
+  if (!accessToken) {
     await deleteLoginOtpChallenge(challengeId);
     return {
       error: "Your sign-in session expired. Please sign in again.",
@@ -101,7 +102,31 @@ export async function verifyLoginOtpAction(
     };
   }
 
-  await markMfaVerified(challenge.userId, session.access_token);
+  // Cryptographically verify the exact bearer token against Supabase Auth
+  // before trusting its identity or session_id claim for database MFA persistence.
+  const {
+    data: { user: verifiedUser },
+    error: userError,
+  } = await supabase.auth.getUser(accessToken);
+
+  if (userError || !verifiedUser || verifiedUser.id !== challenge.userId) {
+    await deleteLoginOtpChallenge(challengeId);
+    return {
+      error: "Your sign-in session expired. Please sign in again.",
+      message: null,
+    };
+  }
+
+  const recorded = await markMfaVerified(challenge.userId, accessToken, {
+    method: "email_otp",
+  });
+  if (!recorded.ok) {
+    await deleteLoginOtpChallenge(challengeId);
+    return {
+      error: recorded.error,
+      message: null,
+    };
+  }
   await deleteLoginOtpChallenge(challengeId);
 
   const nextPath =

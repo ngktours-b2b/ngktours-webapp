@@ -724,24 +724,7 @@ export function buildDepartures(fromDate = new Date()): TourDeparture[] {
 
 export const toursDepartures = buildDepartures();
 
-export const FILTER_INCLUSIONS = [
-  "Complimentary Breakfast",
-  "Lunch",
-  "Dinner",
-  "Transportation",
-  "Professional Tour Guide",
-  "Hotel Pickup and Drop-off",
-  "Entrance Fees",
-  "WiFi Access",
-  "Air Conditioning",
-  "Parking",
-] as const;
-
-export const FILTER_EXCLUSIONS = [
-  "Food and drinks",
-  "Hotel pickup and drop-off",
-  "Gratuities",
-  "Personal expenses",
-  "Travel insurance",
-  "Alcoholic beverages",
-] as const;
+export {
+  FILTER_EXCLUSIONS,
+  FILTER_INCLUSIONS,
+} from "./filter-options";

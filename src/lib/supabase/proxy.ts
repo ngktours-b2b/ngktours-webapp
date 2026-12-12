@@ -9,6 +9,11 @@ export type UpdateSupabaseSessionOptions = {
    * so framework scripts receive the per-request nonce).
    */
   requestHeaders?: Headers;
+  /**
+   * Optional internal rewrite (e.g. strip `/ar` locale prefix while keeping
+   * the public URL). Session cookies still sync onto the response.
+   */
+  rewriteUrl?: URL;
 };
 
 /**
@@ -26,12 +31,17 @@ export async function updateSupabaseSession(
     ? { request: { headers: options.requestHeaders } }
     : { request };
 
+  const buildPassthrough = () =>
+    options.rewriteUrl
+      ? NextResponse.rewrite(options.rewriteUrl, nextInit)
+      : NextResponse.next(nextInit);
+
   const env = getOptionalSupabasePublicEnv();
   if (!env) {
-    return NextResponse.next(nextInit);
+    return buildPassthrough();
   }
 
-  let supabaseResponse = NextResponse.next(nextInit);
+  let supabaseResponse = buildPassthrough();
 
   const supabase = createServerClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
     cookies: {
@@ -42,7 +52,7 @@ export async function updateSupabaseSession(
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });
-        supabaseResponse = NextResponse.next(nextInit);
+        supabaseResponse = buildPassthrough();
         cookiesToSet.forEach(({ name, value, options: cookieOptions }) => {
           supabaseResponse.cookies.set(name, value, cookieOptions);
         });
