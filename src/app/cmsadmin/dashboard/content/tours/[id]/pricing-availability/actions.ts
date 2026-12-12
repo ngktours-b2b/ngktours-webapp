@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { CMS_TOURS_CACHE_TAG } from "@/lib/cms/public-cache-tags";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import {
   canManageServiceAvailability,
@@ -8,6 +9,10 @@ import {
 } from "@/lib/engines";
 import { upsertServiceAvailabilityConfig } from "@/lib/engines/availability/service";
 import { loadEffectiveEngineDefaults } from "@/lib/engines/defaults";
+import {
+  DUPLICATE_ACTIVE_ADULT_INDEXED_MESSAGE,
+  resolveAdultIndexedMatrixForEditor,
+} from "@/lib/engines/pricing/adult-indexed-matrix";
 import {
   loadTourPricingRules,
   replaceCancellationPolicyWindows,
@@ -101,12 +106,52 @@ export async function saveTourPricingAction(
     return { ok: false, message: null, error: configRes.error };
   }
 
-  // 2. Ensure primary adult_indexed tour_pricing_rules row exists
+  // 2. Resolve the single adult_indexed matrix (active, or reactivate inactive, or create).
   const existingRules = await loadTourPricingRules(supabase, tourId);
-  let primaryRule =
-    existingRules.find((r) => r.pricingModel === "adult_indexed") ?? null;
+  const matrixResolution = resolveAdultIndexedMatrixForEditor(existingRules);
 
-  if (!primaryRule) {
+  if (matrixResolution.status === "duplicate_active") {
+    return {
+      ok: false,
+      message: null,
+      error: `${DUPLICATE_ACTIVE_ADULT_INDEXED_MESSAGE} Affected rule ids: ${matrixResolution.rules
+        .map((r) => r.id)
+        .join(", ")}. Keep one active and set the others inactive, then retry.`,
+    };
+  }
+
+  let primaryRuleId: string;
+
+  if (matrixResolution.status === "active") {
+    primaryRuleId = matrixResolution.rule.id;
+  } else if (matrixResolution.status === "inactive") {
+    const inactive = matrixResolution.rule;
+    const ruleRes = await upsertTourPricingRule(supabase, staff, {
+      id: inactive.id,
+      pricingConfigId: configRes.data.id,
+      tourId,
+      ruleName: inactive.ruleName || "Standard Passenger Pricing",
+      pricingModel: "adult_indexed",
+      validFrom: inactive.validFrom,
+      validTo: inactive.validTo,
+      daysOfWeek: inactive.daysOfWeek,
+      minPax: inactive.minPax,
+      maxPax: inactive.maxPax,
+      adultPriceMinor: inactive.adultPriceMinor,
+      childPriceMinor: inactive.childPriceMinor,
+      infantPriceMinor: inactive.infantPriceMinor,
+      groupPriceMinor: inactive.groupPriceMinor,
+      netAdultCostMinor: inactive.netAdultCostMinor,
+      netChildCostMinor: inactive.netChildCostMinor,
+      priority: inactive.priority,
+      isActive: true,
+      metadata: inactive.metadata,
+    });
+    if (!ruleRes.ok) {
+      return { ok: false, message: null, error: ruleRes.error };
+    }
+    primaryRuleId = ruleRes.data.id;
+  } else {
     const ruleRes = await upsertTourPricingRule(supabase, staff, {
       pricingConfigId: configRes.data.id,
       tourId,
@@ -123,13 +168,13 @@ export async function saveTourPricingAction(
     if (!ruleRes.ok) {
       return { ok: false, message: null, error: ruleRes.error };
     }
-    primaryRule = ruleRes.data;
+    primaryRuleId = ruleRes.data.id;
   }
 
   // 3. Upsert manually configured Adult 1..N / Child 1..N / Infant levels
   if (data.levels.length > 0) {
     const levelsRes = await upsertTourPricingLevels(supabase, staff, {
-      pricingRuleId: primaryRule.id,
+      pricingRuleId: primaryRuleId,
       tourId,
       levels: data.levels,
     });
@@ -152,7 +197,11 @@ export async function saveTourPricingAction(
   }
 
   const refreshed = await loadTourPricingAvailabilityState(supabase, tourId);
+  revalidateTag(CMS_TOURS_CACHE_TAG, { expire: 0 });
   revalidatePath(pagePath(tourId));
+  revalidatePath("/");
+  revalidatePath("/tours");
+  revalidatePath("/tours/search");
 
   return {
     ok: true,

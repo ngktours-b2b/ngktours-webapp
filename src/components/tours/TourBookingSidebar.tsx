@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   createStorefrontTourBookingAction,
   evaluateStorefrontTourBookingAction,
+  loadStorefrontTourCalendarAvailabilityAction,
 } from "@/app/(public)/tours/booking-engine-actions";
 import { useCart } from "@/components/cart/CartProvider";
 import { SignInForPrices } from "@/components/storefront/SignInForPrices";
@@ -160,6 +168,91 @@ export function TourBookingSidebar({
     booking: BookingRecord;
     paymentMessage: string;
   } | null>(null);
+  const [engineSelectableDates, setEngineSelectableDates] = useState<string[]>(
+    [],
+  );
+  const [engineClosedDates, setEngineClosedDates] = useState<string[]>([]);
+  const loadedCalendarMonthsRef = useRef<Set<string>>(new Set());
+
+  const monthBounds = useCallback((monthKey: string) => {
+    const [yStr, mStr] = monthKey.split("-");
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) {
+      return null;
+    }
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const fromDate = `${yStr}-${mStr}-01`;
+    const toDate = `${yStr}-${mStr}-${String(lastDay).padStart(2, "0")}`;
+    return { fromDate, toDate };
+  }, []);
+
+  const ensureEngineCalendarMonth = useCallback(
+    (monthKey: string) => {
+      if (!isEngineTour || !cmsTourId) return;
+      const cacheKey = `${monthKey}:${adults}:${children}:${infants}`;
+      if (loadedCalendarMonthsRef.current.has(cacheKey)) return;
+      const bounds = monthBounds(monthKey);
+      if (!bounds) return;
+
+      loadedCalendarMonthsRef.current.add(cacheKey);
+      void loadStorefrontTourCalendarAvailabilityAction({
+        tourId: cmsTourId,
+        fromDate: bounds.fromDate,
+        toDate: bounds.toDate,
+        adults,
+        children,
+        infants,
+      }).then((res) => {
+        if (!res.ok) {
+          loadedCalendarMonthsRef.current.delete(cacheKey);
+          return;
+        }
+        startTransition(() => {
+          setEngineSelectableDates((prev) => {
+            const kept = prev.filter(
+              (iso) => iso < bounds.fromDate || iso > bounds.toDate,
+            );
+            return [...kept, ...res.selectableDates].sort();
+          });
+          setEngineClosedDates((prev) => {
+            const kept = prev.filter(
+              (iso) => iso < bounds.fromDate || iso > bounds.toDate,
+            );
+            return [...kept, ...res.closedDates].sort();
+          });
+          setDate((current) => {
+            if (
+              !current ||
+              current < bounds.fromDate ||
+              current > bounds.toDate ||
+              res.selectableDates.includes(current)
+            ) {
+              return current;
+            }
+            setError(null);
+            setEngineAvailable(null);
+            setEngineQuote(null);
+            return "";
+          });
+        });
+      });
+    },
+    [isEngineTour, cmsTourId, adults, children, infants, monthBounds],
+  );
+
+  // Prefetch current and next month for engine-backed calendars.
+  useEffect(() => {
+    if (!isEngineTour || !cmsTourId) return;
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const currentKey = `${year}-${String(month).padStart(2, "0")}`;
+    const next = new Date(year, month, 1);
+    const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
+    ensureEngineCalendarMonth(currentKey);
+    ensureEngineCalendarMonth(nextKey);
+  }, [isEngineTour, cmsTourId, adults, children, infants, ensureEngineCalendarMonth]);
 
   useEffect(() => {
     if (!isEngineTour || !cmsTourId || !date) {
@@ -261,7 +354,13 @@ export function TourBookingSidebar({
     ];
   }, [isEngineTour, engineExtrasConfig, pricedTour]);
 
-  const availableDates = useMemo(() => departures.map((d) => d.date), [departures]);
+  const departureDates = useMemo(
+    () => departures.map((d) => d.date),
+    [departures],
+  );
+  const availableDates = isEngineTour ? engineSelectableDates : departureDates;
+  const closedDates = isEngineTour ? engineClosedDates : [];
+  const restrictCalendarDates = isEngineTour;
 
   const selected = useMemo(() => {
     if (!date) return undefined;
@@ -593,12 +692,24 @@ export function TourBookingSidebar({
                 setCartAdded(false);
               }}
               availableDates={availableDates}
+              closedDates={closedDates}
+              restrictToAvailableDates={restrictCalendarDates}
+              onVisibleMonthChange={
+                isEngineTour ? ensureEngineCalendarMonth : undefined
+              }
               placeholder="Select date"
+              hint={
+                isEngineTour
+                  ? "Closed and non-operating dates are disabled."
+                  : undefined
+              }
             />
             <p className="td-field-hint">
-              {pricedTour
-                ? "Only available departure dates can be chosen."
-                : "Availability calendar is not wired yet."}
+              {isEngineTour
+                ? "Only dates when this tour operates can be chosen."
+                : pricedTour
+                  ? "Only available departure dates can be chosen."
+                  : "Availability calendar is not wired yet."}
             </p>
           </div>
 

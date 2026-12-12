@@ -23,6 +23,7 @@ import {
 } from "@/lib/engines/pricing/service";
 import type { CurrencyOption } from "@/lib/engines/settings-loader";
 import { parseGlobalAvailabilityDefaults } from "@/lib/engines/settings-validation";
+import { resolveAdultIndexedMatrixForEditor } from "@/lib/engines/pricing/adult-indexed-matrix";
 import {
   hasStructuredAvailabilityPayload,
   parseTourPricingOverrideSettings,
@@ -38,6 +39,8 @@ export interface TourSummaryInfo {
 export interface TourPricingAvailabilityState {
   tour: TourSummaryInfo | null;
   migrationPending: boolean;
+  /** Tour Manager global Tour Card Reference Pax Tier (display-only; default 20). */
+  globalTourCardReferencePaxTier: number;
   globalDefaults: ResolvedEngineDefaults;
   globalCancellationWindows: CancellationPolicyWindow[];
   pricingConfig: ServicePricingConfig | null;
@@ -64,6 +67,7 @@ export async function loadTourPricingAvailabilityState(
     rules,
     levels,
     availabilityConfig,
+    tourManagerSettingsRes,
   ] = await Promise.all([
     supabase
       .from("tours")
@@ -85,6 +89,11 @@ export async function loadTourPricingAvailabilityState(
     loadTourPricingRules(supabase, tourId),
     loadTourPricingLevels(supabase, tourId),
     loadServiceAvailabilityConfig(supabase, "tour", tourId),
+    supabase
+      .from("cms_tour_manager_settings")
+      .select("tour_card_reference_pax_tier")
+      .eq("id", 1)
+      .maybeSingle(),
   ]);
 
   const currencies: CurrencyOption[] =
@@ -118,13 +127,16 @@ export async function loadTourPricingAvailabilityState(
       probe.error?.code === "PGRST205" ||
       probe.error?.code === "42703");
 
-  const activeRules = rules.filter((r) => r.isActive);
+  // Exactly one active adult_indexed matrix per tour (DB unique index).
+  // Prefer that active matrix; if only inactive history exists, load it for reuse on save.
+  const matrixResolution = resolveAdultIndexedMatrixForEditor(rules);
   const primaryRule =
-    activeRules.find((r) => r.pricingModel === "adult_indexed") ??
-    activeRules[0] ??
-    rules.find((r) => r.pricingModel === "adult_indexed") ??
-    rules[0] ??
-    null;
+    matrixResolution.status === "active" ||
+    matrixResolution.status === "inactive"
+      ? matrixResolution.rule
+      : matrixResolution.status === "duplicate_active"
+        ? matrixResolution.rules[0] ?? null
+        : null;
 
   const tourCancellationWindows = pricingConfig
     ? await loadCancellationPolicyWindows(supabase, {
@@ -183,9 +195,19 @@ export async function loadTourPricingAvailabilityState(
     });
   }
 
+  const rawCardTier = tourManagerSettingsRes.data?.tour_card_reference_pax_tier;
+  const globalTourCardReferencePaxTier =
+    typeof rawCardTier === "number" &&
+    Number.isInteger(rawCardTier) &&
+    rawCardTier >= 1 &&
+    rawCardTier <= 500
+      ? rawCardTier
+      : 20;
+
   return {
     tour,
     migrationPending,
+    globalTourCardReferencePaxTier,
     globalDefaults,
     globalCancellationWindows,
     pricingConfig,

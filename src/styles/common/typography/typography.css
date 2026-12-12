@@ -13,93 +13,23 @@ body {
   background: var(--background);
   color: var(--color-text);
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-body);
   line-height: var(--line-height);
-  letter-spacing: var(--letter-spacing-base);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Scoped typography consumer for independent Storefront and CMS layouts */
+/* Scoped font-family consumer for independent Storefront and CMS layouts.
+ * Font sizes, weights, and line heights remain component-owned. */
 .ngk-typography-scope {
   font-family: var(--font-family);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-body);
-  line-height: var(--line-height);
-  letter-spacing: var(--letter-spacing-base);
 }
 
-/* Body & ordinary paragraphs inherit configured body tokens.
- * Wrapped in :where() (0,0,0 specificity) so unlayered rules still win over
- * Tailwind @layer utilities without overriding dedicated component CSS classes
- * such as .td-field-hint, .td-book-error, or .td-price-card-title. */
-:where(.ngk-typography-scope p:not([class*="text-xs"]):not([class*="text-[10px]"]):not([class*="text-[11px]"])) {
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-body);
-  line-height: var(--line-height);
-  letter-spacing: var(--letter-spacing-base);
-}
-
-/* Semantic headings consume configured heading scale, weight, and line-height */
-:where(.ngk-typography-scope h1) {
-  font-size: var(--font-size-h1);
-  font-weight: var(--font-weight-heading);
-  line-height: var(--line-height-heading);
-}
-
-:where(.ngk-typography-scope h2) {
-  font-size: var(--font-size-h2);
-  font-weight: var(--font-weight-heading);
-  line-height: var(--line-height-heading);
-}
-
-:where(.ngk-typography-scope h3) {
-  font-size: var(--font-size-h3);
-  font-weight: var(--font-weight-heading);
-  line-height: var(--line-height-heading);
-}
-
-:where(.ngk-typography-scope h4) {
-  font-size: var(--font-size-h4);
-  font-weight: var(--font-weight-heading);
-  line-height: var(--line-height-heading);
-}
-
-/* Small captions, helper paragraphs, and secondary metadata */
-:where(.ngk-typography-scope small, .ngk-typography-scope figcaption, .ngk-typography-scope p.text-xs) {
-  font-size: var(--font-size-sm);
-}
-
-/* Shared navigation links and nav triggers */
-:where(.ngk-typography-scope nav a, .ngk-typography-scope nav button) {
-  font-weight: var(--font-weight-nav);
-}
-
-/* Shared buttons (Storefront & CMS) */
-:where(.ngk-typography-scope button:not(nav button), .ngk-typography-scope .btn) {
-  font-weight: var(--btn-font-weight);
-}
-
-/* Preserve Material Symbols icon font rendering under all typography settings */
+/* Preserve Material Symbols icon font rendering under font-family settings */
 .ngk-typography-scope .material-symbols-outlined {
   font-family: "Material Symbols Outlined";
   font-weight: normal;
   letter-spacing: normal;
-}
-
-/* Never apply non-zero letter spacing to Arabic/RTL cursive text */
-[dir="rtl"] {
-  --letter-spacing-base: 0em;
-}
-
-[dir="rtl"] .ngk-typography-scope,
-[dir="rtl"] .ngk-typography-scope p,
-[dir="rtl"] .ngk-typography-scope h1,
-[dir="rtl"] .ngk-typography-scope h2,
-[dir="rtl"] .ngk-typography-scope h3,
-[dir="rtl"] .ngk-typography-scope h4 {
-  letter-spacing: 0em;
 }
 
 a {

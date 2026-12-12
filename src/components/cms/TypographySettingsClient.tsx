@@ -11,12 +11,10 @@ import {
 } from "@/lib/cms/typography-validation";
 import {
   TYPOGRAPHY_FONT_REGISTRY,
-  TYPOGRAPHY_NUMERIC_BOUNDS,
   type TypographyFontFamilyKey,
   type TypographyScope,
   type TypographyScopeConfig,
   type TypographySettings,
-  type TypographyWeight,
 } from "@/types/typography";
 
 type TypographySettingsClientProps = {
@@ -25,115 +23,11 @@ type TypographySettingsClientProps = {
   loadError: string | null;
 };
 
-type NumericFieldKey = keyof typeof TYPOGRAPHY_NUMERIC_BOUNDS;
-
-type NumericFieldMeta = {
-  key: NumericFieldKey;
-  label: string;
-  unit: string;
-  step: number;
-};
-
-const WEIGHT_FIELDS: ReadonlyArray<{
-  key: "bodyWeight" | "headingWeight" | "navWeight" | "buttonWeight";
-  label: string;
-}> = [
-  { key: "bodyWeight", label: "Body Text Weight" },
-  { key: "headingWeight", label: "Heading Weight" },
-  { key: "navWeight", label: "Navigation Weight" },
-  { key: "buttonWeight", label: "Button Weight" },
-];
-
-const SCALE_FIELDS: ReadonlyArray<NumericFieldMeta> = [
-  { key: "bodySizePx", label: "Body Font Size", unit: "px", step: 1 },
-  { key: "smallSizePx", label: "Small / Caption Size", unit: "px", step: 1 },
-  { key: "h1SizePx", label: "H1 Size", unit: "px", step: 1 },
-  { key: "h2SizePx", label: "H2 Size", unit: "px", step: 1 },
-  { key: "h3SizePx", label: "H3 Size", unit: "px", step: 1 },
-  { key: "h4SizePx", label: "H4 Size", unit: "px", step: 1 },
-  { key: "bodyLineHeight", label: "Body Line Height", unit: "unitless", step: 0.05 },
-  { key: "headingLineHeight", label: "Heading Line Height", unit: "unitless", step: 0.05 },
-  { key: "letterSpacingEm", label: "Letter Spacing (LTR)", unit: "em", step: 0.005 },
-];
-
-const WEIGHT_LABELS: Record<TypographyWeight, string> = {
-  100: "100 — Thin",
-  200: "200 — Extra Light",
-  300: "300 — Light",
-  400: "400 — Regular",
-  500: "500 — Medium",
-  600: "600 — Semi Bold",
-  700: "700 — Bold",
-  800: "800 — Extra Bold",
-  900: "900 — Black",
-};
-
-type TypographyFieldKey = keyof TypographyScopeConfig;
-
-const FIELD_GUIDANCE: Record<
-  TypographyScope,
-  Record<TypographyFieldKey, string>
-> = {
-  storefront: {
-    fontFamily:
-      "Controls the primary font family across the public Storefront (header, pages, cards, modals, and footer). Uses the self-hosted Alexandria font.",
-    bodyWeight:
-      "Controls the font weight for ordinary paragraphs and default body text across Storefront pages.",
-    headingWeight:
-      "Controls the font weight for Storefront headings, including hero titles, featured section titles, tour detail titles, footer headings, and tour/search/featured card titles.",
-    navWeight:
-      "Controls the font weight for Storefront header links, dropdown menu items, hero badges, and footer contact links.",
-    buttonWeight:
-      "Controls the font weight for Storefront action buttons, search CTA buttons, and section 'View more' links.",
-    bodySizePx:
-      "Controls the base font size for Storefront body text and standard paragraphs.",
-    smallSizePx:
-      "Controls small captions, helper text, and card metadata chips across the Storefront.",
-    h1SizePx:
-      "Controls main Storefront H1 titles, including the homepage hero title (responsive clamp), search page headings, and main tour/hotel/transfer detail titles.",
-    h2SizePx:
-      "Controls major Storefront H2 section headings, including homepage featured section titles and filter panel headings.",
-    h3SizePx:
-      "Controls Storefront H3 subheadings, including tour detail section headings (About, Itinerary, Cancellation Policy) and summary headings.",
-    h4SizePx:
-      "Controls Storefront H4 titles and card titles, including homepage/hub tour card titles, search result card titles, featured card titles, and detail sub-card headings.",
-    bodyLineHeight:
-      "Controls line spacing for Storefront paragraphs, hero subtitles, and footer descriptions/contact lists.",
-    headingLineHeight:
-      "Controls line spacing for Storefront headings (H1–H4), hero titles, section headings, detail titles, and card titles.",
-    letterSpacingEm:
-      "Controls letter spacing for Latin (English/Spanish) Storefront body text. Automatically forced to 0em in Arabic / RTL to preserve cursive letter joining.",
-  },
-  cms: {
-    fontFamily:
-      "Controls the primary font family across the CMS dashboard and CMS sign-in screen. Uses the self-hosted Alexandria font.",
-    bodyWeight:
-      "Controls the font weight for standard paragraphs and default body text across CMS dashboard and settings pages.",
-    headingWeight:
-      "Controls the font weight for CMS page titles, card section headings, and modal headings (H1–H4).",
-    navWeight:
-      "Controls the font weight for CMS sidebar navigation links and collapsible menu group buttons.",
-    buttonWeight:
-      "Controls the font weight for CMS action, save, reset, and modal buttons.",
-    bodySizePx:
-      "Controls the base font size for standard paragraphs and default text in the CMS dashboard and sign-in screen.",
-    smallSizePx:
-      "Controls small captions and helper text (small, figcaption, and helper paragraphs) across CMS forms and settings cards.",
-    h1SizePx:
-      "Controls main CMS H1 page titles across the Dashboard, Settings pages, Tours Manager, Tour Editor, Pricing & Availability, Media Gallery, and User Management.",
-    h2SizePx:
-      "Controls CMS H2 card headers, settings section titles, and confirmation dialog titles.",
-    h3SizePx:
-      "Controls CMS H3 sub-section headings across editors, cards, and settings panels.",
-    h4SizePx:
-      "Controls CMS H4 compact headings across nested cards and panels.",
-    bodyLineHeight:
-      "Controls line spacing for CMS body text and helper descriptions.",
-    headingLineHeight:
-      "Controls line spacing for CMS headings (H1–H4) across dashboard pages and dialogs.",
-    letterSpacingEm:
-      "Controls letter spacing for LTR CMS body text. Automatically forced to 0em in RTL views.",
-  },
+const FIELD_GUIDANCE: Record<TypographyScope, string> = {
+  storefront:
+    "Controls the primary font family across the public Storefront (header, pages, cards, modals, and footer). Uses the self-hosted Alexandria font. Component sizes, weights, and line heights remain independent.",
+  cms:
+    "Controls the primary font family across the CMS dashboard and CMS sign-in screen. Uses the self-hosted Alexandria font. Component sizes, weights, and line heights remain independent.",
 };
 
 function FieldInfoTooltip({
@@ -179,22 +73,7 @@ function FieldInfoTooltip({
 }
 
 function configsEqual(a: TypographyScopeConfig, b: TypographyScopeConfig): boolean {
-  return (
-    a.fontFamily === b.fontFamily &&
-    a.bodyWeight === b.bodyWeight &&
-    a.headingWeight === b.headingWeight &&
-    a.navWeight === b.navWeight &&
-    a.buttonWeight === b.buttonWeight &&
-    a.bodySizePx === b.bodySizePx &&
-    a.smallSizePx === b.smallSizePx &&
-    a.h1SizePx === b.h1SizePx &&
-    a.h2SizePx === b.h2SizePx &&
-    a.h3SizePx === b.h3SizePx &&
-    a.h4SizePx === b.h4SizePx &&
-    a.bodyLineHeight === b.bodyLineHeight &&
-    a.headingLineHeight === b.headingLineHeight &&
-    a.letterSpacingEm === b.letterSpacingEm
-  );
+  return a.fontFamily === b.fontFamily;
 }
 
 export function TypographySettingsClient({
@@ -260,44 +139,9 @@ export function TypographySettingsClient({
       return;
     }
     const fontKey = nextKey as TypographyFontFamilyKey;
-    const supported = TYPOGRAPHY_FONT_REGISTRY[fontKey].supportedWeights;
-    const clampWeight = (w: TypographyWeight): TypographyWeight =>
-      (supported as readonly number[]).includes(w) ? w : supported[0];
-
     setActiveDraft((prev) => ({
       ...prev,
       fontFamily: fontKey,
-      bodyWeight: clampWeight(prev.bodyWeight),
-      headingWeight: clampWeight(prev.headingWeight),
-      navWeight: clampWeight(prev.navWeight),
-      buttonWeight: clampWeight(prev.buttonWeight),
-    }));
-  };
-
-  const handleWeightChange = (
-    field: "bodyWeight" | "headingWeight" | "navWeight" | "buttonWeight",
-    raw: string,
-  ) => {
-    const parsed = Number.parseInt(raw, 10);
-    if (!Number.isFinite(parsed)) return;
-    setActiveDraft((prev) => ({
-      ...prev,
-      [field]: parsed as TypographyWeight,
-    }));
-  };
-
-  const handleNumericChange = (field: NumericFieldKey, raw: string) => {
-    const parsed = Number(raw);
-    if (raw.trim() === "" || !Number.isFinite(parsed)) {
-      setActiveDraft((prev) => ({
-        ...prev,
-        [field]: Number.NaN,
-      }));
-      return;
-    }
-    setActiveDraft((prev) => ({
-      ...prev,
-      [field]: parsed,
     }));
   };
 
@@ -364,8 +208,8 @@ export function TypographySettingsClient({
             Typography Settings
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Configure independent Storefront and CMS typography tokens backed by
-            the self-hosted Alexandria font.
+            Choose independent Storefront and CMS font families. Sizes, weights,
+            and line heights stay under each component&apos;s own styles.
           </p>
           {saved.updatedAt ? (
             <p className="mt-1 text-xs text-slate-500">
@@ -521,7 +365,7 @@ export function TypographySettingsClient({
                       ? "Storefront Font Family"
                       : "CMS Font Family"
                   }
-                  text={FIELD_GUIDANCE[activeScope].fontFamily}
+                  text={FIELD_GUIDANCE[activeScope]}
                 />
               </div>
               <select
@@ -545,120 +389,6 @@ export function TypographySettingsClient({
               </p>
             </div>
           </section>
-
-          {/* Font Weights Card */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="text-base font-semibold text-slate-900">
-              Font Weights
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Weights supported by {activeFontMeta.label} (100–900).
-            </p>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {WEIGHT_FIELDS.map(({ key, label }) => (
-                <div key={key}>
-                  <div className="flex items-center gap-1.5">
-                    <label
-                      htmlFor={`${activeScope}-${key}`}
-                      className="block text-sm font-medium text-slate-700"
-                    >
-                      {label}
-                    </label>
-                    <FieldInfoTooltip
-                      id={`${activeScope}-${key}-tip`}
-                      label={label}
-                      text={FIELD_GUIDANCE[activeScope][key]}
-                    />
-                  </div>
-                  <select
-                    id={`${activeScope}-${key}`}
-                    value={String(activeDraft[key])}
-                    onChange={(e) => handleWeightChange(key, e.target.value)}
-                    disabled={isPending || migrationPending}
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60"
-                  >
-                    {activeFontMeta.supportedWeights.map((weight) => (
-                      <option key={weight} value={weight}>
-                        {WEIGHT_LABELS[weight]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Typography Scale & Rhythm Card */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="text-base font-semibold text-slate-900">
-              Typography Scale &amp; Rhythm
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              All values are bounded for readability and layout stability.
-              Non-zero letter spacing is automatically disabled in Arabic / RTL
-              views to preserve cursive glyph joining.
-            </p>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {SCALE_FIELDS.map(({ key, label, unit, step }) => {
-                const bound = TYPOGRAPHY_NUMERIC_BOUNDS[key];
-                const rawVal = activeDraft[key];
-                const isInvalid =
-                  !Number.isFinite(rawVal) ||
-                  rawVal < bound.min ||
-                  rawVal > bound.max ||
-                  (bound.integer && !Number.isInteger(rawVal));
-
-                return (
-                  <div key={key}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <label
-                          htmlFor={`${activeScope}-${key}`}
-                          className="block text-sm font-medium text-slate-700"
-                        >
-                          {label}
-                        </label>
-                        <FieldInfoTooltip
-                          id={`${activeScope}-${key}-tip`}
-                          label={label}
-                          text={FIELD_GUIDANCE[activeScope][key]}
-                        />
-                      </div>
-                      <span className="text-xs text-slate-500">
-                        {bound.min}–{bound.max}{" "}
-                        {unit === "unitless" ? "" : unit}
-                      </span>
-                    </div>
-                    <div className="relative mt-1.5">
-                      <input
-                        id={`${activeScope}-${key}`}
-                        type="number"
-                        min={bound.min}
-                        max={bound.max}
-                        step={step}
-                        value={Number.isFinite(rawVal) ? rawVal : ""}
-                        onChange={(e) =>
-                          handleNumericChange(key, e.target.value)
-                        }
-                        disabled={isPending || migrationPending}
-                        aria-invalid={isInvalid}
-                        className={`w-full rounded-lg border bg-white px-3 py-2 pe-16 text-sm text-slate-900 focus:outline-none focus:ring-2 disabled:opacity-60 ${
-                          isInvalid
-                            ? "border-red-400 focus:border-red-500 focus:ring-red-500/20"
-                            : "border-slate-300 focus:border-blue-500 focus:ring-blue-500/20"
-                        }`}
-                      />
-                      <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-xs font-medium text-slate-400">
-                        {unit}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
         </div>
 
         {/* Sticky Live Preview Column */}
@@ -673,7 +403,7 @@ export function TypographySettingsClient({
                   {activeScope === "storefront"
                     ? "Storefront draft"
                     : "CMS draft"}{" "}
-                  (unsaved changes)
+                  font family (component sizing is unchanged)
                 </p>
               </div>
 
@@ -712,15 +442,13 @@ export function TypographySettingsClient({
               className="ngk-typography-scope space-y-5 p-5"
               style={previewStyle}
             >
-              {/* Sample Navigation */}
               <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
                 <div className="mb-1 text-[11px] font-medium uppercase tracking-wider text-slate-400">
                   {previewDir === "ltr" ? "Navigation" : "شريط التنقل"}
                 </div>
                 <nav
                   aria-label="Typography preview navigation"
-                  className="flex flex-wrap items-center gap-4 text-slate-800"
-                  style={{ fontWeight: "var(--font-weight-nav)" }}
+                  className="flex flex-wrap items-center gap-4 text-sm font-medium text-slate-800"
                 >
                   <span>{previewDir === "ltr" ? "Tours" : "الجولات"}</span>
                   <span>{previewDir === "ltr" ? "Packages" : "الباقات"}</span>
@@ -729,87 +457,48 @@ export function TypographySettingsClient({
                 </nav>
               </div>
 
-              {/* Headings H1-H4 */}
               <div className="space-y-2.5">
-                <div
-                  className="text-slate-900"
-                  style={{
-                    fontSize: "var(--font-size-h1)",
-                    fontWeight: "var(--font-weight-heading)",
-                    lineHeight: "var(--line-height-heading)",
-                  }}
-                >
+                <div className="text-3xl font-bold text-slate-900">
                   {previewDir === "ltr"
                     ? "H1 — Discover Dubai & Beyond"
                     : "عنوان ١ — اكتشف دبي وما حولها"}
                 </div>
-                <div
-                  className="text-slate-900"
-                  style={{
-                    fontSize: "var(--font-size-h2)",
-                    fontWeight: "var(--font-weight-heading)",
-                    lineHeight: "var(--line-height-heading)",
-                  }}
-                >
+                <div className="text-2xl font-semibold text-slate-900">
                   {previewDir === "ltr"
                     ? "H2 — Curated Experiences"
                     : "عنوان ٢ — تجارب سياحية مختارة"}
                 </div>
-                <div
-                  className="text-slate-900"
-                  style={{
-                    fontSize: "var(--font-size-h3)",
-                    fontWeight: "var(--font-weight-heading)",
-                    lineHeight: "var(--line-height-heading)",
-                  }}
-                >
+                <div className="text-xl font-semibold text-slate-900">
                   {previewDir === "ltr"
                     ? "H3 — Desert Safari & Marina Cruise"
                     : "عنوان ٣ — سفاري الصحراء ورحلة المارينا"}
                 </div>
-                <div
-                  className="text-slate-800"
-                  style={{
-                    fontSize: "var(--font-size-h4)",
-                    fontWeight: "var(--font-weight-heading)",
-                    lineHeight: "var(--line-height-heading)",
-                  }}
-                >
+                <div className="text-lg font-semibold text-slate-800">
                   {previewDir === "ltr"
                     ? "H4 — Flexible Booking Highlights"
                     : "عنوان ٤ — مزايا الحجز المرن"}
                 </div>
               </div>
 
-              {/* Body Paragraph */}
-              <p className="text-slate-700">
+              <p className="text-sm leading-relaxed text-slate-700">
                 {previewDir === "ltr"
                   ? "Experience seamless travel planning with instant confirmation, curated itineraries, and dedicated regional specialists across every destination."
                   : "استمتع بتخطيط رحلات سلس مع تأكيد فوري وبرامج سياحية مختارة بعناية ودعم متخصص في جميع الوجهات."}
               </p>
 
-              {/* Small / Caption Text */}
-              <p
-                className="text-slate-500"
-                style={{ fontSize: "var(--font-size-sm)" }}
-              >
+              <p className="text-xs text-slate-500">
                 {previewDir === "ltr"
                   ? "Small caption text — Prices and availability are confirmed dynamically at checkout."
                   : "نص توضيحي صغير — يتم تأكيد الأسعار والتوفر تلقائياً عند إتمام الحجز."}
               </p>
 
-              {/* Primary & Secondary Buttons */}
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button type="button" className="btn">
                   {previewDir === "ltr" ? "Primary Button" : "زر أساسي"}
                 </button>
                 <button
                   type="button"
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-slate-800 transition hover:bg-slate-50"
-                  style={{
-                    fontSize: "var(--btn-font-size, 14px)",
-                    fontWeight: "var(--btn-font-weight)",
-                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-slate-50"
                 >
                   {previewDir === "ltr" ? "Secondary Button" : "زر ثانوي"}
                 </button>
@@ -836,7 +525,7 @@ export function TypographySettingsClient({
             </h2>
             <p className="mt-2 text-sm text-slate-600">
               This will restore both <strong>Storefront</strong> and{" "}
-              <strong>CMS</strong> typography settings to the canonical NGK
+              <strong>CMS</strong> font-family settings to the canonical NGK
               defaults and invalidate cached layouts immediately.
             </p>
             <div className="mt-5 flex justify-end gap-2.5">

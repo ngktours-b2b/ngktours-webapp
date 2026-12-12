@@ -94,6 +94,13 @@ export function TourContentEditorClient({
     };
   }, [masterData.features]);
 
+  const primaryDestinationSlug = useMemo(
+    () =>
+      destinations.find((destination) => destination.id === tour.destinationId)?.slug ??
+      null,
+    [destinations, tour.destinationId],
+  );
+
   const englishContentValues = useMemo(
     () => ({
       title: tour.title,
@@ -1149,18 +1156,26 @@ export function TourContentEditorClient({
           </button>
         </div>
 
+        {!primaryDestinationSlug ? (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            This tour has no primary destination yet. When uploading, select a destination in
+            the media popup so images are stored under the correct R2 folder. Choosing an
+            upload destination does not change this tour&apos;s destination assignment.
+          </p>
+        ) : null}
+
         {tour.media.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+          <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">
             No gallery images linked yet.
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             {tour.media.map((item, idx) => (
-              <div
+              <article
                 key={item.mediaAssetId}
-                className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 md:flex-row"
+                className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs"
               >
-                <div className="flex h-28 w-40 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                <div className="h-40 w-full shrink-0 overflow-hidden bg-slate-100">
                   {item.publicUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -1169,18 +1184,23 @@ export function TourContentEditorClient({
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <MaterialIcon name="image" className="!text-[24px] text-slate-400" />
+                    <div className="flex h-full w-full items-center justify-center">
+                      <MaterialIcon name="image" className="!text-[28px] text-slate-400" />
+                    </div>
                   )}
                 </div>
 
-                <div className="flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-slate-700">
+                <div className="flex min-w-0 flex-1 flex-col gap-2 p-2.5">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <p
+                        className="truncate text-xs font-medium text-slate-800"
+                        title={item.originalFilename || item.objectKey}
+                      >
                         {item.originalFilename || item.objectKey}
-                      </span>
+                      </p>
                       {item.isPrimary ? (
-                        <span className="rounded bg-blue-600 px-2 py-0.5 text-[10px] font-semibold uppercase text-white">
+                        <span className="inline-flex rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
                           Primary
                         </span>
                       ) : (
@@ -1188,29 +1208,29 @@ export function TourContentEditorClient({
                           type="button"
                           disabled={isPending}
                           onClick={() => setPrimaryMedia(item.mediaAssetId)}
-                          className="rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                          className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
                         >
                           Set as Primary
                         </button>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         disabled={isPending || idx === 0}
-                        aria-label="Move image up"
+                        aria-label="Move image earlier"
                         onClick={() => moveMedia(idx, -1)}
-                        className="rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-600 disabled:opacity-40"
+                        className="rounded border border-slate-200 px-1.5 py-0.5 text-xs text-slate-600 disabled:opacity-40"
                       >
                         ↑
                       </button>
                       <button
                         type="button"
                         disabled={isPending || idx === tour.media.length - 1}
-                        aria-label="Move image down"
+                        aria-label="Move image later"
                         onClick={() => moveMedia(idx, 1)}
-                        className="rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-600 disabled:opacity-40"
+                        className="rounded border border-slate-200 px-1.5 py-0.5 text-xs text-slate-600 disabled:opacity-40"
                       >
                         ↓
                       </button>
@@ -1218,7 +1238,7 @@ export function TourContentEditorClient({
                         type="button"
                         disabled={isPending}
                         onClick={() => removeMedia(item.mediaAssetId)}
-                        className="rounded border border-rose-200 px-2 py-0.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                        className="rounded border border-rose-200 px-1.5 py-0.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
                       >
                         Remove
                       </button>
@@ -1231,6 +1251,8 @@ export function TourContentEditorClient({
                     englishValues={{ alt_text: item.altText }}
                     translations={item.translations}
                     disabled={isPending || migrationPending}
+                    compact
+                    fieldsClassName="space-y-1"
                     onEnglishChange={(_, value) =>
                       updateMediaItem(item.mediaAssetId, (current) => ({
                         ...current,
@@ -1250,7 +1272,7 @@ export function TourContentEditorClient({
                     }
                     renderField={({ field, locale, value, onChange, disabled }) => (
                       <label className="block text-xs">
-                        <span className="mb-1 block font-medium text-slate-600">
+                        <span className="mb-0.5 block font-medium text-slate-600">
                           {field.label} ({locale.toUpperCase()})
                         </span>
                         <input
@@ -1258,7 +1280,7 @@ export function TourContentEditorClient({
                           onChange={(event) => onChange(event.target.value)}
                           maxLength={field.maxLength ?? 240}
                           disabled={disabled}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                          className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs"
                           placeholder={
                             locale === "en"
                               ? "Describe the image for accessibility & SEO"
@@ -1269,7 +1291,7 @@ export function TourContentEditorClient({
                     )}
                   />
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         )}
@@ -1380,9 +1402,11 @@ export function TourContentEditorClient({
         title="Select tour gallery images"
         initialCategory="tours"
         uploadCategory="tours"
+        uploadDestinationSlug={primaryDestinationSlug}
         uploadContentSlug={tour.slug || null}
         uploadContentTitle={tour.title || null}
         uploadMediaRole="gallery"
+        destinations={destinations}
         selectedIds={tour.media.map((m) => m.mediaAssetId)}
       />
     </div>

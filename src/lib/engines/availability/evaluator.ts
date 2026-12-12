@@ -415,3 +415,102 @@ export function evaluateServiceAvailability(input: {
     appliedRuleId: primaryRule?.id ?? structuredRuleId,
   };
 }
+
+/**
+ * Calendar UI allowlist rule: closed / non-operating / blackout / outside window /
+ * cutoff dates must be disabled. Fully booked (`insufficient_capacity`) stays
+ * selectable so the existing post-select unavailable messaging remains.
+ */
+export function isAvailabilityStatusSelectableInCalendar(
+  result: AvailabilityCheckResult,
+): boolean {
+  if (result.available) return true;
+  return result.status === "insufficient_capacity";
+}
+
+/** Explicit service closures shown with closed-date styling in the calendar. */
+export function isAvailabilityStatusClosedInCalendar(
+  result: AvailabilityCheckResult,
+): boolean {
+  return (
+    result.status === "closed" ||
+    result.status === "blackout" ||
+    result.status === "non_operating_day"
+  );
+}
+
+/** Inclusive YYYY-MM-DD enumeration (UTC calendar dates, no DST shift). */
+export function enumerateIsoDatesInclusive(
+  fromDate: string,
+  toDate: string,
+): string[] {
+  const fromMs = parseUtcDateMidnightMs(fromDate);
+  const toMs = parseUtcDateMidnightMs(toDate);
+  if (fromMs === null || toMs === null || fromMs > toMs) return [];
+
+  const out: string[] = [];
+  for (let ms = fromMs; ms <= toMs; ms += 86_400_000) {
+    const d = new Date(ms);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    out.push(`${y}-${m}-${day}`);
+  }
+  return out;
+}
+
+export type CalendarAvailabilityBuckets = {
+  selectableDates: string[];
+  closedDates: string[];
+};
+
+/**
+ * Resolves selectable + closed calendar dates for a range using the same
+ * Availability Engine evaluator as single-date booking checks.
+ */
+export function listCalendarAvailabilityBuckets(input: {
+  fromDate: string;
+  toDate: string;
+  config: ServiceAvailabilityConfig;
+  rules: readonly ServiceAvailabilityRule[];
+  effectiveDefaults: ResolvedEngineDefaults;
+  requestedPax: number;
+  bookedPax?: number;
+  now?: Date;
+}): CalendarAvailabilityBuckets {
+  const dates = enumerateIsoDatesInclusive(input.fromDate, input.toDate);
+  const selectableDates: string[] = [];
+  const closedDates: string[] = [];
+  const now = input.now ?? new Date();
+  const requestedPax = Math.max(1, Math.trunc(input.requestedPax));
+
+  for (const serviceDate of dates) {
+    const result = evaluateServiceAvailability({
+      request: {
+        serviceType: input.config.serviceType,
+        serviceId: input.config.serviceId,
+        serviceDate,
+        requestedPax,
+        bookedPax: input.bookedPax,
+        now,
+      },
+      config: input.config,
+      rules: input.rules,
+      effectiveDefaults: input.effectiveDefaults,
+    });
+    if (isAvailabilityStatusSelectableInCalendar(result)) {
+      selectableDates.push(serviceDate);
+    } else if (isAvailabilityStatusClosedInCalendar(result)) {
+      closedDates.push(serviceDate);
+    }
+  }
+
+  return { selectableDates, closedDates };
+}
+
+/** @deprecated Prefer listCalendarAvailabilityBuckets — kept for existing call sites/tests. */
+export function listCalendarSelectableServiceDates(
+  input: Parameters<typeof listCalendarAvailabilityBuckets>[0],
+): string[] {
+  return listCalendarAvailabilityBuckets(input).selectableDates;
+}

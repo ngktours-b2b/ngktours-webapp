@@ -12,18 +12,22 @@ export type PublicTourVariant = Omit<
   "price" | "discount" | "score" | "scoreLabel"
 > & {
   discount?: number;
-  price?: undefined;
+  /** Set only on authorized server merges — never in public cache payloads. */
+  price?: number;
   score?: number;
   scoreLabel?: string;
   /** Independent tour URL when backed by a Tour Variant Group */
   href?: string;
+  /** CMS tour UUID for reference-price attachment (not a price). */
+  cmsTourId?: string;
 };
 
 export type PublicFeaturedTourCard = Omit<
   FeaturedTourCard,
   "variants" | "currency" | "stars" | "starRating"
 > & {
-  currency?: undefined;
+  /** Set only on authorized server merges — never in public cache payloads. */
+  currency?: string;
   stars?: number;
   starRating?: number;
   score?: number;
@@ -92,7 +96,10 @@ export function isPricedTourVariant(
 export function isPricedFeaturedTourCard(
   tour: FeaturedTourCard | PublicFeaturedTourCard,
 ): tour is FeaturedTourCard {
-  return typeof tour.currency === "string";
+  return (
+    typeof tour.currency === "string" &&
+    tour.variants.some((variant) => typeof variant.price === "number")
+  );
 }
 
 export function isPricedFeaturedPackage(

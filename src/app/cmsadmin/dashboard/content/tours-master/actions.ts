@@ -1,7 +1,11 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { CMS_TOUR_MASTER_CACHE_TAG } from "@/lib/cms/public-cache-tags";
+import {
+  CMS_TOUR_MANAGER_SETTINGS_CACHE_TAG,
+  CMS_TOUR_MASTER_CACHE_TAG,
+  CMS_TOURS_CACHE_TAG,
+} from "@/lib/cms/public-cache-tags";
 import { getVerifiedCmsContext } from "@/lib/auth/staff-auth";
 import { loadTourMasterDataAdmin } from "@/lib/cms/tours-master-loader";
 import { canManageCmsTourMasterData } from "@/lib/cms/tours-master-permissions";
@@ -15,6 +19,8 @@ import {
 } from "@/lib/cms/tours-master-validation";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { validateTourCardReferencePaxTier } from "@/lib/tours/card-reference-price";
+import { upsertTourManagerCardReferencePaxTier } from "@/lib/tours/tour-manager-settings";
 import { mapSafeAdminError, parseUuid } from "@/lib/validation/cms";
 import type { Json } from "@/types/database.types";
 import type {
@@ -31,6 +37,23 @@ export type TourMasterActionResult = {
   error: string | null;
   bundle?: TourMasterDataBundle;
 };
+
+export type TourCardReferencePaxTierActionResult = {
+  ok: boolean;
+  message: string | null;
+  error: string | null;
+  tourCardReferencePaxTier?: number;
+  migrationPending?: boolean;
+};
+
+function revalidateTourManagerSettingsPaths() {
+  revalidateTag(CMS_TOUR_MANAGER_SETTINGS_CACHE_TAG, { expire: 0 });
+  revalidateTag(CMS_TOURS_CACHE_TAG, { expire: 0 });
+  revalidatePath("/cmsadmin/dashboard/content/tours-master");
+  revalidatePath("/");
+  revalidatePath("/tours");
+  revalidatePath("/tours/search");
+}
 
 function revalidateTourMasterPaths() {
   revalidateTag(CMS_TOUR_MASTER_CACHE_TAG, { expire: 0 });
@@ -77,6 +100,42 @@ async function requireTourMasterManager(): Promise<
   }
 
   return { ok: true, supabase };
+}
+
+export async function saveTourCardReferencePaxTierAction(input: {
+  tourCardReferencePaxTier: number | string;
+}): Promise<TourCardReferencePaxTierActionResult> {
+  const gate = await requireTourMasterManager();
+  if (!gate.ok) {
+    return { ok: false, message: null, error: gate.result.error };
+  }
+
+  const validated = validateTourCardReferencePaxTier(input.tourCardReferencePaxTier);
+  if (!validated.ok) {
+    return { ok: false, message: null, error: validated.error };
+  }
+
+  const saved = await upsertTourManagerCardReferencePaxTier(
+    gate.supabase,
+    validated.value,
+  );
+  if (!saved.ok) {
+    return {
+      ok: false,
+      message: null,
+      error: saved.error,
+      migrationPending: saved.migrationPending,
+    };
+  }
+
+  revalidateTourManagerSettingsPaths();
+  return {
+    ok: true,
+    message: "Tour card reference pax tier saved.",
+    error: null,
+    tourCardReferencePaxTier: saved.settings.tourCardReferencePaxTier,
+    migrationPending: saved.settings.migrationPending,
+  };
 }
 
 export async function upsertTourTaxonomyAction(input: {

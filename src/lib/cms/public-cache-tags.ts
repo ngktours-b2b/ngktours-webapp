@@ -13,4 +13,5 @@ export const CMS_PAGES_CACHE_TAG = "cms-pages";
 export const CMS_SEARCH_FILTERS_CACHE_TAG = "cms-search-filters";
 export const CMS_TOURS_CACHE_TAG = "cms-tours";
 export const CMS_TOUR_MASTER_CACHE_TAG = "cms-tour-master";
+export const CMS_TOUR_MANAGER_SETTINGS_CACHE_TAG = "cms-tour-manager-settings";
 export const CMS_DESTINATIONS_CACHE_TAG = "cms-destinations";

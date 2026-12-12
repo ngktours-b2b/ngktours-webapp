@@ -201,16 +201,16 @@ export function TourCard({ tour, index = 0 }: Props) {
                 <b>{active.price}</b>
               ) : !canViewPrices ? (
                 <SignInForPrices iconOnly nextPath={detailHref} />
-              ) : (
+              ) : isMockPricing ? (
                 <b
-                  className={
-                    isMockPricing
-                      ? "rounded px-1 mock-unwired"
-                      : undefined
-                  }
-                  title={isMockPricing ? "Mock price — pricing engine not wired yet" : undefined}
+                  className="rounded px-1 mock-unwired"
+                  title="Mock price — pricing engine not wired yet"
                 >
                   120
+                </b>
+              ) : (
+                <b title="Reference price unavailable for the configured pax tier">
+                  —
                 </b>
               )}
               {priceTooltip ? (

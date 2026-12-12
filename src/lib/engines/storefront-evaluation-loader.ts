@@ -24,7 +24,14 @@ import type {
 import type { Database } from "@/types/database.types";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
 import { canViewStorefrontPrices } from "@/lib/auth/storefront-prices";
-import { evaluateServiceAvailability } from "@/lib/engines/availability/evaluator";
+import {
+  evaluateServiceAvailability,
+  listCalendarAvailabilityBuckets,
+} from "@/lib/engines/availability/evaluator";
+import {
+  loadServiceAvailabilityConfig,
+  loadServiceAvailabilityRules,
+} from "@/lib/engines/availability/service";
 import {
   loadEffectiveEngineDefaults,
 } from "@/lib/engines/defaults";
@@ -515,5 +522,146 @@ export async function evaluateStorefrontTourViaScopedRpc(
       globalCancellationWindows,
       serviceCancellationWindows,
     },
+  };
+}
+
+/**
+ * Loads storefront availability context once, then resolves selectable calendar
+ * dates for an inclusive YYYY-MM-DD range with the shared Availability Engine.
+ *
+ * Pre-condition: caller MUST have already verified MFA + price ACL.
+ */
+export async function loadStorefrontTourCalendarSelectableDates(
+  supabase: SupabaseClient<Database>,
+  input: {
+    tourId: string;
+    fromDate: string;
+    toDate: string;
+    requestedPax: number;
+    now?: Date;
+  },
+  viewer: VerifiedStorefrontUser,
+): Promise<
+  | { ok: true; selectableDates: string[]; closedDates: string[] }
+  | { ok: false; error: string }
+> {
+  if (!canViewStorefrontPrices(viewer)) {
+    return {
+      ok: false,
+      error: "Approved B2B agent or authorized staff access is required.",
+    };
+  }
+
+  const availRpc = await supabase.rpc(
+    "storefront_get_service_availability_context",
+    {
+      p_service_type: "tour",
+      p_service_id: input.tourId,
+      p_service_date: input.fromDate,
+    },
+  );
+
+  if (isMissingRpcError(availRpc.error)) {
+    const isStaffManager =
+      viewer.accountType === "staff" &&
+      (viewer.roleSlugs.includes("super_admin") ||
+        viewer.permissions.includes("cms.content.manage") ||
+        viewer.permissions.includes("tms.tours.manage"));
+
+    if (!isStaffManager) {
+      return {
+        ok: false,
+        error:
+          "Storefront availability calendar is pending database patch activation. Please contact an administrator.",
+      };
+    }
+
+    const [config, defaults] = await Promise.all([
+      loadServiceAvailabilityConfig(supabase, "tour", input.tourId),
+      loadEffectiveEngineDefaults(supabase, "tour"),
+    ]);
+    const inheritedConfig: ServiceAvailabilityConfig = config ?? {
+      id: "",
+      serviceType: "tour",
+      serviceId: input.tourId,
+      tourId: input.tourId,
+      availabilityMode: "daily",
+      useGlobalDefaults: true,
+      timezone: null,
+      cutoffHours: null,
+      minAdvanceDays: 0,
+      maxAdvanceDays: 3650,
+      defaultCapacity: null,
+      operatingDays: [1, 2, 3, 4, 5, 6, 7],
+      isActive: true,
+      customSettings: {},
+      createdAt: "",
+      updatedAt: "",
+    };
+    const rules = config
+      ? await loadServiceAvailabilityRules(supabase, config.id)
+      : [];
+
+    return {
+      ok: true,
+      ...listCalendarAvailabilityBuckets({
+        fromDate: input.fromDate,
+        toDate: input.toDate,
+        config: inheritedConfig,
+        rules,
+        effectiveDefaults: defaults,
+        requestedPax: input.requestedPax,
+        now: input.now,
+      }),
+    };
+  }
+
+  if (availRpc.error) {
+    return {
+      ok: false,
+      error: "You are not authorized to access availability for this tour.",
+    };
+  }
+
+  const availPayload = asRecord(availRpc.data);
+  if (!availPayload) {
+    return {
+      ok: false,
+      error: "This tour is currently unavailable for booking.",
+    };
+  }
+
+  const defaults = mapDefaultsFromRpc(availPayload.defaults);
+  const availConfig = mapAvailabilityConfigFromRpc(availPayload.config) ?? {
+    id: "",
+    serviceType: "tour" as const,
+    serviceId: input.tourId,
+    tourId: input.tourId,
+    availabilityMode: "daily" as const,
+    useGlobalDefaults: true,
+    timezone: null,
+    cutoffHours: null,
+    minAdvanceDays: 0,
+    maxAdvanceDays: 3650,
+    defaultCapacity: null,
+    operatingDays: [1, 2, 3, 4, 5, 6, 7],
+    isActive: true,
+    customSettings: {},
+    createdAt: "",
+    updatedAt: "",
+  };
+  const availRules = mapAvailabilityRulesFromRpc(availPayload.rules);
+
+  return {
+    ok: true,
+    ...listCalendarAvailabilityBuckets({
+      fromDate: input.fromDate,
+      toDate: input.toDate,
+      config: availConfig,
+      rules: availRules,
+      effectiveDefaults: defaults,
+      requestedPax: input.requestedPax,
+      now: input.now,
+    }),
   };
 }

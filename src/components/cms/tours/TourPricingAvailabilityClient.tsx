@@ -217,6 +217,17 @@ export function TourPricingAvailabilityClient({ initialState }: Props) {
   const [extras, setExtras] = useState<TourExtraItem[]>(
     initialState.overrideSettings.extras,
   );
+  const [cardReferencePaxTierOverrideEnabled, setCardReferencePaxTierOverrideEnabled] =
+    useState(
+      initialState.overrideSettings.cardReferencePaxTierOverrideEnabled === true,
+    );
+  const [cardReferencePaxTier, setCardReferencePaxTier] = useState(
+    initialState.overrideSettings.cardReferencePaxTier != null
+      ? String(initialState.overrideSettings.cardReferencePaxTier)
+      : "",
+  );
+  const [globalTourCardReferencePaxTier, setGlobalTourCardReferencePaxTier] =
+    useState(initialState.globalTourCardReferencePaxTier);
 
   // --- Availability state ---
   const initAvail = initialState.availabilityConfig;
@@ -275,6 +286,15 @@ export function TourPricingAvailabilityClient({ initialState }: Props) {
     setPriceAdjustments(next.overrideSettings.priceAdjustments);
     setDiscount(next.overrideSettings.discount);
     setExtras(next.overrideSettings.extras);
+    setCardReferencePaxTierOverrideEnabled(
+      next.overrideSettings.cardReferencePaxTierOverrideEnabled === true,
+    );
+    setCardReferencePaxTier(
+      next.overrideSettings.cardReferencePaxTier != null
+        ? String(next.overrideSettings.cardReferencePaxTier)
+        : "",
+    );
+    setGlobalTourCardReferencePaxTier(next.globalTourCardReferencePaxTier);
 
     const av = next.availabilityConfig;
     setAvailActive(av?.isActive ?? true);
@@ -489,6 +509,10 @@ export function TourPricingAvailabilityClient({ initialState }: Props) {
           priceAdjustments,
           discount,
           extras,
+          cardReferencePaxTierOverrideEnabled,
+          cardReferencePaxTier: cardReferencePaxTierOverrideEnabled
+            ? Number(cardReferencePaxTier)
+            : null,
         },
         levels: filledLevels,
         cancellationWindows: useGlobalCancelPolicy ? [] : cancelWindows,
@@ -818,6 +842,78 @@ export function TourPricingAvailabilityClient({ initialState }: Props) {
                   <span>Infants (initially $0)</span>
                 </label>
               </div>
+            </div>
+
+            {/* Tour card reference pax tier override (display-only) */}
+            <div className="border-t border-slate-100 pt-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Override Tour Card Reference Pax Tier
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Controls only the storefront tour card “From” unit price. Does not
+                change booking quotes or the price matrix. Default inherits Tour
+                Manager → Tours Setting ({globalTourCardReferencePaxTier}).
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-end gap-4">
+                <label className="inline-flex items-center gap-2 text-sm text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={cardReferencePaxTierOverrideEnabled}
+                    onChange={(e) =>
+                      setCardReferencePaxTierOverrideEnabled(e.target.checked)
+                    }
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Enable override</span>
+                </label>
+                <div className="w-40">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Override pax tier
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    step={1}
+                    disabled={!cardReferencePaxTierOverrideEnabled}
+                    value={cardReferencePaxTier}
+                    onChange={(e) => setCardReferencePaxTier(e.target.value)}
+                    className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-400"
+                  />
+                </div>
+                <p className="text-xs text-slate-600 pb-2">
+                  Effective reference pax tier:{" "}
+                  <span className="font-semibold text-slate-900">
+                    {cardReferencePaxTierOverrideEnabled &&
+                    Number.isInteger(Number(cardReferencePaxTier)) &&
+                    Number(cardReferencePaxTier) >= 1
+                      ? Number(cardReferencePaxTier)
+                      : globalTourCardReferencePaxTier}
+                  </span>
+                </p>
+              </div>
+              {(() => {
+                const effective =
+                  cardReferencePaxTierOverrideEnabled &&
+                  Number.isInteger(Number(cardReferencePaxTier)) &&
+                  Number(cardReferencePaxTier) >= 1
+                    ? Number(cardReferencePaxTier)
+                    : globalTourCardReferencePaxTier;
+                const hasLevel = levelRows.some(
+                  (row) =>
+                    row.paxIndex === effective &&
+                    row.adultMajor.trim() !== "" &&
+                    Number(row.adultMajor) >= 0,
+                );
+                if (hasLevel) return null;
+                return (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    No stored Adult price exists at pax tier {effective} in this
+                    tour’s matrix. Tour cards will not invent a price for that
+                    tier until it is configured.
+                  </p>
+                );
+              })()}
             </div>
           </section>
 

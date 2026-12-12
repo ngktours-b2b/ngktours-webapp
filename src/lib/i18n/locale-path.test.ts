@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  buildLocaleSwitchHref,
   buildLocaleSwitchPathname,
   buildLocalizedPathname,
   resolveStorefrontLocale,
@@ -111,6 +112,30 @@ describe("resolveStorefrontLocale", () => {
         enabledLocales: enabled,
       }),
       "/es",
+    );
+  });
+
+  it("buildLocaleSwitchHref preserves query and hash without duplicating prefixes", () => {
+    assert.equal(
+      buildLocaleSwitchHref({
+        currentPathname: "/tours/search",
+        nextLocale: "es",
+        defaultLocale: "en",
+        enabledLocales: enabled,
+        search: "?destination=egypt&page=2",
+        hash: "#results",
+      }),
+      "/es/tours/search?destination=egypt&page=2#results",
+    );
+    assert.equal(
+      buildLocaleSwitchHref({
+        currentPathname: "/es/tours/search",
+        nextLocale: "en",
+        defaultLocale: "en",
+        enabledLocales: enabled,
+        search: "?destination=egypt&page=2",
+      }),
+      "/tours/search?destination=egypt&page=2",
     );
   });
 });

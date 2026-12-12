@@ -16,6 +16,18 @@ type Props = {
   min?: string;
   /** Allowed dates only (YYYY-MM-DD). When set, overrides free-range min logic. */
   availableDates?: string[];
+  /**
+   * Explicit closed / non-operating dates (YYYY-MM-DD). Shown disabled with a
+   * diagonal closed marker; still not selectable.
+   */
+  closedDates?: string[];
+  /**
+   * When true, only `availableDates` are selectable even if that list is empty.
+   * Used by engine-backed calendars so closed days cannot be chosen freely.
+   */
+  restrictToAvailableDates?: boolean;
+  /** Fires with `YYYY-MM` when the visible calendar month changes (open/nav). */
+  onVisibleMonthChange?: (monthKey: string) => void;
   variant?: DatePickerVariant;
   /** Align popover to the right edge of the trigger */
   align?: "start" | "end";
@@ -86,6 +98,9 @@ export function DatePicker({
   placeholder = "Select date",
   min,
   availableDates = EMPTY_DATES,
+  closedDates = EMPTY_DATES,
+  restrictToAvailableDates = false,
+  onVisibleMonthChange,
   variant = "search",
   align = "start",
   hint,
@@ -95,11 +110,16 @@ export function DatePicker({
   const inputId = id || autoId;
   const rootRef = useRef<HTMLDivElement>(null);
   const datesKey = availableDates.join("|");
+  const closedKey = closedDates.join("|");
   const allowed = useMemo(
     () => new Set(datesKey ? datesKey.split("|") : EMPTY_DATES),
     [datesKey],
   );
-  const restrict = allowed.size > 0;
+  const closed = useMemo(
+    () => new Set(closedKey ? closedKey.split("|") : EMPTY_DATES),
+    [closedKey],
+  );
+  const restrict = restrictToAvailableDates || allowed.size > 0;
 
   // Wall-clock "today" must not be read during prerender/SSR render.
   const [today, setToday] = useState<string | null>(null);
@@ -150,27 +170,44 @@ export function DatePicker({
     setMonth(new Date(y, (m || 1) - 1, 1));
   }, [open, initialMonthKey]);
 
+  useEffect(() => {
+    if (!open || !onVisibleMonthChange) return;
+    onVisibleMonthChange(monthKey(month));
+  }, [open, month, onVisibleMonthChange]);
+
   const cells = useMemo(() => {
     const first = startOfMonth(month);
     const startPad = first.getDay();
     const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-    const out: { iso: string; day: number; inMonth: boolean; disabled: boolean }[] = [];
+    const out: {
+      iso: string;
+      day: number;
+      inMonth: boolean;
+      disabled: boolean;
+      closed: boolean;
+    }[] = [];
 
     for (let i = 0; i < startPad; i++) {
-      out.push({ iso: "", day: 0, inMonth: false, disabled: true });
+      out.push({ iso: "", day: 0, inMonth: false, disabled: true, closed: false });
     }
 
     for (let day = 1; day <= daysInMonth; day++) {
       const iso = toIso(new Date(month.getFullYear(), month.getMonth(), day));
       const disabled = restrict ? !allowed.has(iso) : Boolean(minDate) && iso < minDate;
-      out.push({ iso, day, inMonth: true, disabled });
+      out.push({
+        iso,
+        day,
+        inMonth: true,
+        disabled,
+        closed: closed.has(iso),
+      });
     }
 
     while (out.length % 7 !== 0) {
-      out.push({ iso: "", day: 0, inMonth: false, disabled: true });
+      out.push({ iso: "", day: 0, inMonth: false, disabled: true, closed: false });
     }
     return out;
-  }, [month, restrict, allowed, minDate]);
+  }, [month, restrict, allowed, closed, minDate]);
 
   const monthLabel = month.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const display = value ? toDisplayDate(value) : placeholder;
@@ -216,9 +253,14 @@ export function DatePicker({
               key={cell.iso}
               type="button"
               disabled={cell.disabled}
+              aria-label={
+                cell.closed
+                  ? `${cell.iso}, closed — not available`
+                  : undefined
+              }
               className={`ui-datepicker-day${cell.iso === value ? " is-selected" : ""}${
                 today && cell.iso === today ? " is-today" : ""
-              }`}
+              }${cell.closed ? " is-closed" : ""}`}
               onClick={() => {
                 onChange(cell.iso);
                 setOpen(false);

@@ -6,12 +6,20 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useTransition,
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  applyDocumentLocaleAttributes,
+  canStartCurrencyChange,
+  canStartLocaleChange,
+  shouldRefreshAfterLocaleNavigation,
+} from "@/lib/auth/storefront-preferences-logic";
+import {
+  buildLocaleSwitchHref,
   buildLocaleSwitchPathname,
   resolveStorefrontLocale,
 } from "@/lib/i18n/locale-path";
@@ -21,6 +29,13 @@ import { CURRENCY_COOKIE_NAME } from "@/types/currency";
 import type { PublicLanguage, TextDirection } from "@/types/locales";
 import { DEFAULT_FALLBACK_LANGUAGE_CODE, LOCALE_COOKIE_NAME } from "@/types/locales";
 
+export {
+  applyDocumentLocaleAttributes,
+  canStartCurrencyChange,
+  canStartLocaleChange,
+  shouldRefreshAfterLocaleNavigation,
+} from "@/lib/auth/storefront-preferences-logic";
+
 type StorefrontPreferencesValue = {
   locale: string;
   languages: PublicLanguage[];
@@ -29,7 +44,14 @@ type StorefrontPreferencesValue = {
   currencyCode: string;
   canViewPrices: boolean;
   defaultLanguageCode: string;
-  /** True while a language/currency soft update is in flight. */
+  /** True while a language soft update is in flight. */
+  isLocalePending: boolean;
+  /** True while a currency soft update is in flight. */
+  isCurrencyPending: boolean;
+  /**
+   * True while either preference soft update is in flight.
+   * Prefer `isLocalePending` / `isCurrencyPending` for control disabling.
+   */
   isPreferencePending: boolean;
   setCurrencyCode: (code: string) => void;
   setLocale: (code: string) => void;
@@ -48,21 +70,6 @@ function resolveDirection(
 ): TextDirection {
   const match = languages.find((language) => language.code === locale);
   return match?.direction ?? directionForLocale(locale);
-}
-
-/** Soft navigations do not re-render root `<html>`; keep lang/dir in sync. */
-export function applyDocumentLocaleAttributes(
-  locale: string,
-  direction: TextDirection,
-): void {
-  if (typeof document === "undefined") return;
-  const html = document.documentElement;
-  if (html.lang !== locale) {
-    html.lang = locale;
-  }
-  if (html.dir !== direction) {
-    html.dir = direction;
-  }
 }
 
 type ProviderProps = {
@@ -88,12 +95,16 @@ export function StorefrontPreferencesProvider({
 }: ProviderProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [isPreferencePending, startPreferenceTransition] = useTransition();
+  const [isLocaleTransitionPending, startLocaleTransition] = useTransition();
+  const [isCurrencyTransitionPending, startCurrencyTransition] = useTransition();
   const [currencyCode, setCurrencyCodeState] = useState(initialCurrencyCode);
   /** Optimistic language until the URL catches up after soft navigation. */
   const [optimisticLocale, setOptimisticLocale] = useState<string | null>(null);
-  /** One-shot refresh after the localized URL is active (rewrite can leave RSC stale). */
-  const [needsLocaleRefresh, setNeedsLocaleRefresh] = useState(false);
+  /**
+   * Target locale for a soft push. Ref-only so refresh gating does not need
+   * effect-driven setState; UI pending uses the transition + optimistic flags.
+   */
+  const pendingLocaleTargetRef = useRef<string | null>(null);
 
   const defaultLocale = defaultLanguageCode || DEFAULT_FALLBACK_LANGUAGE_CODE;
   const enabledLocales = useMemo(
@@ -112,36 +123,66 @@ export function StorefrontPreferencesProvider({
     [pathname, defaultLocale, enabledLocales],
   );
 
+  // Clear optimistic language once the URL or server locale catches up (render-time).
+  if (
+    optimisticLocale !== null &&
+    (pathLocale === optimisticLocale || serverLocale === optimisticLocale)
+  ) {
+    setOptimisticLocale(null);
+  }
+
   // Prefer optimistic → path → last server prop so the checkmark moves immediately.
   const locale = optimisticLocale ?? pathLocale ?? serverLocale;
 
+  const isLocalePending =
+    isLocaleTransitionPending || optimisticLocale !== null;
+  const isCurrencyPending = isCurrencyTransitionPending;
+
   // Keep client currency aligned with the server cookie after soft refresh.
-  useEffect(() => {
+  if (currencyCode !== initialCurrencyCode) {
     setCurrencyCodeState(initialCurrencyCode);
-  }, [initialCurrencyCode]);
+  }
 
-  // Clear optimistic language once the URL or server locale catches up.
+  // After locale navigation settles, refresh only if server props stayed stale.
   useEffect(() => {
-    if (!optimisticLocale) return;
-    if (
-      pathLocale === optimisticLocale ||
-      serverLocale === optimisticLocale
-    ) {
-      setOptimisticLocale(null);
+    const pendingLocaleTarget = pendingLocaleTargetRef.current;
+    if (!pendingLocaleTarget || isLocaleTransitionPending) return;
+
+    if (pathLocale !== pendingLocaleTarget) {
+      // Navigation abandoned or superseded (e.g. user clicked another link).
+      if (optimisticLocale === null) {
+        pendingLocaleTargetRef.current = null;
+      }
+      return;
     }
-  }, [optimisticLocale, pathLocale, serverLocale]);
 
-  // After locale URL lands, refresh only if server layout props are still stale.
-  useEffect(() => {
-    if (!needsLocaleRefresh) return;
-    if (optimisticLocale) return;
-    if (pathLocale !== locale) return;
-    setNeedsLocaleRefresh(false);
-    if (serverLocale === pathLocale) return;
-    startPreferenceTransition(() => {
+    if (serverLocale === pendingLocaleTarget) {
+      pendingLocaleTargetRef.current = null;
+      return;
+    }
+
+    if (
+      !shouldRefreshAfterLocaleNavigation({
+        pendingLocaleTarget,
+        pathLocale,
+        serverLocale,
+        isLocaleTransitionPending,
+      })
+    ) {
+      return;
+    }
+
+    pendingLocaleTargetRef.current = null;
+    startLocaleTransition(() => {
       router.refresh();
     });
-  }, [needsLocaleRefresh, optimisticLocale, pathLocale, locale, serverLocale, router]);
+  }, [
+    pathLocale,
+    serverLocale,
+    isLocaleTransitionPending,
+    optimisticLocale,
+    router,
+  ]);
 
   // Sync document attributes with the committed/display locale.
   useEffect(() => {
@@ -150,21 +191,28 @@ export function StorefrontPreferencesProvider({
 
   const setCurrencyCode = useCallback(
     (code: string) => {
-      if (!canViewPrices || isPreferencePending) return;
-      const allowed = selectableCurrencies.some((currency) => currency.code === code);
-      if (!allowed) return;
-      if (code === currencyCode) return;
+      if (
+        !canStartCurrencyChange({
+          canViewPrices,
+          isCurrencyPending: isCurrencyTransitionPending,
+          nextCode: code,
+          currentCurrencyCode: currencyCode,
+          selectableCurrencyCodes: selectableCurrencies.map((c) => c.code),
+        })
+      ) {
+        return;
+      }
 
       writeCookie(CURRENCY_COOKIE_NAME, code);
       // Keep the selector on the previous currency until refresh returns new server prefs.
-      startPreferenceTransition(() => {
+      startCurrencyTransition(() => {
         router.refresh();
       });
     },
     [
       canViewPrices,
       currencyCode,
-      isPreferencePending,
+      isCurrencyTransitionPending,
       router,
       selectableCurrencies,
     ],
@@ -172,35 +220,53 @@ export function StorefrontPreferencesProvider({
 
   const setLocale = useCallback(
     (code: string) => {
-      if (isPreferencePending) return;
-      const enabled = languages.some((language) => language.code === code);
-      if (!enabled) return;
-      if (code === locale) return;
+      if (
+        !canStartLocaleChange({
+          isLocalePending,
+          nextCode: code,
+          currentLocale: locale,
+          enabledLanguageCodes: languages.map((language) => language.code),
+        })
+      ) {
+        return;
+      }
 
       writeCookie(LOCALE_COOKIE_NAME, code);
       setOptimisticLocale(code);
       applyDocumentLocaleAttributes(code, resolveDirection(code, languages));
 
-      const nextPath = buildLocaleSwitchPathname({
+      const nextPathname = buildLocaleSwitchPathname({
         currentPathname: pathname,
         nextLocale: code,
         defaultLocale,
         enabledLocales,
       });
+      const search =
+        typeof window !== "undefined" ? window.location.search : "";
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const nextHref = buildLocaleSwitchHref({
+        currentPathname: pathname,
+        nextLocale: code,
+        defaultLocale,
+        enabledLocales,
+        search,
+        hash,
+      });
 
-      startPreferenceTransition(() => {
-        if (nextPath === pathname) {
+      pendingLocaleTargetRef.current = code;
+      startLocaleTransition(() => {
+        if (nextPathname === pathname) {
+          // Same localized path (e.g. already on target prefix shape) — refresh only.
           router.refresh();
           return;
         }
-        setNeedsLocaleRefresh(true);
-        router.push(nextPath, { scroll: false });
+        router.push(nextHref, { scroll: false });
       });
     },
     [
       defaultLocale,
       enabledLocales,
-      isPreferencePending,
+      isLocalePending,
       languages,
       locale,
       pathname,
@@ -218,7 +284,9 @@ export function StorefrontPreferencesProvider({
       currencyCode: canViewPrices ? currencyCode : "USD",
       canViewPrices,
       defaultLanguageCode,
-      isPreferencePending: isPreferencePending || optimisticLocale !== null,
+      isLocalePending,
+      isCurrencyPending,
+      isPreferencePending: isLocalePending || isCurrencyPending,
       setCurrencyCode,
       setLocale,
     }),
@@ -230,8 +298,8 @@ export function StorefrontPreferencesProvider({
       currencyCode,
       canViewPrices,
       defaultLanguageCode,
-      isPreferencePending,
-      optimisticLocale,
+      isLocalePending,
+      isCurrencyPending,
       setCurrencyCode,
       setLocale,
     ],

@@ -926,6 +926,13 @@ export interface TourPricingOverrideSettings {
   discount: TourDiscountRule | null;
   /** Tour-specific extras available during booking (not in tour detail editor). */
   extras: TourExtraItem[];
+  /**
+   * Display-only: when true, tour cards use `cardReferencePaxTier` instead of the
+   * Tour Manager global Tour Card Reference Pax Tier. Does not affect booking quotes.
+   */
+  cardReferencePaxTierOverrideEnabled: boolean;
+  /** Display-only positive integer pax tier when override is enabled. */
+  cardReferencePaxTier: number | null;
 }
 
 export interface TourDateEvaluationResult {

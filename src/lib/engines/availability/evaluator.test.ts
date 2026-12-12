@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateServiceAvailability } from "@/lib/engines/availability/evaluator";
+import {
+  evaluateServiceAvailability,
+  isAvailabilityStatusClosedInCalendar,
+  isAvailabilityStatusSelectableInCalendar,
+  listCalendarAvailabilityBuckets,
+  listCalendarSelectableServiceDates,
+} from "@/lib/engines/availability/evaluator";
 import { FALLBACK_ENGINE_DEFAULTS } from "@/lib/engines/defaults-resolver";
 import type {
   ServiceAvailabilityConfig,
@@ -199,4 +205,89 @@ test("evaluateServiceAvailability enforces weekly operating days, specific_dates
   assert.equal(overriddenAvail.status, "cutoff_passed");
   assert.equal(overriddenAvail.effectiveTimezone, "America/New_York");
   assert.equal(overriddenAvail.effectiveCutoffHours, 36);
+});
+
+test("listCalendarSelectableServiceDates disables non-operating weekdays and keeps capacity-full days selectable", () => {
+  const now = new Date("2026-12-10T10:00:00.000Z");
+  // Week of Mon 14 – Sun 20 Dec 2026; operates Mon–Fri only.
+  const selectable = listCalendarSelectableServiceDates({
+    fromDate: "2026-12-14",
+    toDate: "2026-12-20",
+    config: makeConfig({
+      availabilityMode: "weekly_schedule",
+      operatingDays: [1, 2, 3, 4, 5],
+      defaultCapacity: 2,
+    }),
+    rules: [],
+    effectiveDefaults: FALLBACK_ENGINE_DEFAULTS,
+    requestedPax: 2,
+    bookedPax: 2,
+    now,
+  });
+
+  assert.deepEqual(selectable, [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16",
+    "2026-12-17",
+    "2026-12-18",
+  ]);
+  assert.equal(selectable.includes("2026-12-19"), false);
+  assert.equal(selectable.includes("2026-12-20"), false);
+
+  const fridayFull = evaluateServiceAvailability({
+    request: {
+      serviceType: "tour",
+      serviceId: TOUR_ID,
+      serviceDate: "2026-12-18",
+      requestedPax: 2,
+      bookedPax: 2,
+      now,
+    },
+    config: makeConfig({
+      availabilityMode: "weekly_schedule",
+      operatingDays: [1, 2, 3, 4, 5],
+      defaultCapacity: 2,
+    }),
+    rules: [],
+    effectiveDefaults: FALLBACK_ENGINE_DEFAULTS,
+  });
+  assert.equal(fridayFull.status, "insufficient_capacity");
+  assert.equal(isAvailabilityStatusSelectableInCalendar(fridayFull), true);
+
+  const sundayClosed = evaluateServiceAvailability({
+    request: {
+      serviceType: "tour",
+      serviceId: TOUR_ID,
+      serviceDate: "2026-12-20",
+      requestedPax: 2,
+      now,
+    },
+    config: makeConfig({
+      availabilityMode: "weekly_schedule",
+      operatingDays: [1, 2, 3, 4, 5],
+    }),
+    rules: [],
+    effectiveDefaults: FALLBACK_ENGINE_DEFAULTS,
+  });
+  assert.equal(sundayClosed.status, "non_operating_day");
+  assert.equal(isAvailabilityStatusSelectableInCalendar(sundayClosed), false);
+  assert.equal(isAvailabilityStatusClosedInCalendar(sundayClosed), true);
+
+  const buckets = listCalendarAvailabilityBuckets({
+    fromDate: "2026-12-14",
+    toDate: "2026-12-20",
+    config: makeConfig({
+      availabilityMode: "weekly_schedule",
+      operatingDays: [1, 2, 3, 4, 5],
+      defaultCapacity: 2,
+    }),
+    rules: [],
+    effectiveDefaults: FALLBACK_ENGINE_DEFAULTS,
+    requestedPax: 2,
+    bookedPax: 2,
+    now,
+  });
+  assert.deepEqual(buckets.selectableDates, selectable);
+  assert.deepEqual(buckets.closedDates, ["2026-12-19", "2026-12-20"]);
 });

@@ -174,7 +174,7 @@
   border:0;
   border-radius:var(--btn-border-radius,8px);
   background:transparent;
-  font-weight:var(--font-weight-nav, 500);
+  font-weight:600;
   line-height:1;
   white-space:nowrap;
   transition:background-color .2s ease,color .2s ease
@@ -190,7 +190,7 @@
   align-items:center;
   gap:7px;
   border:1px solid var(--hd-line);
-  font-weight:var(--font-weight-nav, 500);
+  font-weight:600;
   line-height:1;
   white-space:nowrap;
   color:inherit;
@@ -339,7 +339,7 @@
   border:0;
   border-radius:9px;
   background:transparent;
-  font-weight:var(--font-weight-nav, 500);
+  font-weight:500;
   line-height:1.25;
   color:#262626;
   text-align:start;

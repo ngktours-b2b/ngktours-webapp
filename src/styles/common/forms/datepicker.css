@@ -133,6 +133,20 @@
   background: transparent;
 }
 
+/* Closed / non-operating day — muted cell with a soft diagonal red strike */
+.ui-datepicker-day.is-closed:disabled {
+  position: relative;
+  color: #f1a8a8;
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 0.6px),
+      rgba(239, 68, 68, 0.35) calc(50% - 0.6px),
+      rgba(239, 68, 68, 0.35) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+}
+
 .ui-daterange-pop {
   width: min(100%, 340px);
   min-width: 300px;

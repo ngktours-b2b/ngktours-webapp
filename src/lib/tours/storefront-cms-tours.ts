@@ -478,6 +478,7 @@ export function adaptPublishedTourToFeaturedCard(
         location,
         image: m.imageUrl ?? primaryImage,
         amenities,
+        cmsTourId: m.tourId,
         href: buildLocalizedPathname({
           pathnameWithoutLocale: `/tours/${m.slug}`,
           locale: loc,
@@ -503,6 +504,7 @@ export function adaptPublishedTourToFeaturedCard(
         location,
         image: v.imageUrl ?? primaryImage,
         amenities,
+        cmsTourId: row.id,
       })),
     };
   }
@@ -518,6 +520,7 @@ export function adaptPublishedTourToFeaturedCard(
         location,
         image: primaryImage,
         amenities,
+        cmsTourId: row.id,
       },
     ],
   };

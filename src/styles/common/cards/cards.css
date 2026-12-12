@@ -62,9 +62,9 @@
   margin:0;
   padding-top:12px;
   color:#171717;
-  font-size:var(--font-size-h4, 18px);
-  font-weight:var(--font-weight-heading, 700);
-  line-height:var(--line-height-heading, 1.2);
+  font-size:18px;
+  font-weight:700;
+  line-height:1.2;
   letter-spacing:.09px;
   white-space:nowrap;
   overflow:hidden;
@@ -88,7 +88,7 @@
   border-radius:6px;
   background:rgba(245,245,245,.7);
   color:#525252;
-  font-size:var(--font-size-sm, 12px);
+  font-size:12px;
   font-weight:500;
   line-height:1;
   white-space:nowrap

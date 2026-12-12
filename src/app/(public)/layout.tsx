@@ -22,6 +22,10 @@ import { brandingAssetUrl } from "@/lib/cms/branding-logo";
 import { loadBrandingSettings } from "@/lib/cms/branding";
 import { getCachedTypographySettings } from "@/lib/cms/typography";
 import { buildTypographyCssVars } from "@/lib/cms/typography-validation";
+import {
+  attachReferencePricesToFeaturedCards,
+  collectFeaturedCardTourIds,
+} from "@/lib/tours/attach-card-reference-prices";
 import { buildStorefrontFeaturedCatalog } from "@/lib/catalog/load-storefront-featured-catalog";
 import { StorefrontFeaturedCatalogProvider } from "@/lib/catalog/storefront-featured-catalog-context";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
@@ -29,8 +33,17 @@ import { GlobalCountriesProvider } from "@/lib/global-items/countries/global-cou
 import { loadEnabledGlobalCountries } from "@/lib/global-items/countries/load-countries";
 import { loadStorefrontLocaleCatalog } from "@/lib/i18n/load-storefront-locales";
 import { getRequestLocale } from "@/lib/i18n/request-locale";
-import { getCachedVerifiedAuthSession } from "@/lib/supabase/server";
+import {
+  createOptionalSupabaseServerClient,
+  getCachedVerifiedAuthSession,
+} from "@/lib/supabase/server";
+import { loadTourCardReferencePrices } from "@/lib/tours/load-tour-card-reference-prices";
 import { loadCachedPublishedCmsTours } from "@/lib/tours/load-published-tours";
+import {
+  adaptPublishedTourToFeaturedCard,
+  selectCatalogRepresentativeTours,
+  shouldUseMockTourFallback,
+} from "@/lib/tours/storefront-cms-tours";
 import { CURRENCY_COOKIE_NAME } from "@/types/currency";
 import type { VerifiedStorefrontUser } from "@/types/rbac";
 
@@ -104,11 +117,42 @@ async function PublicStorefrontFrame({ children }: { children: ReactNode }) {
   }
 
   const canViewPrices = canViewStorefrontPrices(auth.initialUser);
-  const featuredCatalog = buildStorefrontFeaturedCatalog(
+  let featuredCatalog = buildStorefrontFeaturedCatalog(
     publishedTours,
     canViewPrices,
     requestLocale.locale,
   );
+
+  if (
+    canViewPrices &&
+    !shouldUseMockTourFallback(publishedTours.status) &&
+    publishedTours.status === "ok"
+  ) {
+    const supabase = await createOptionalSupabaseServerClient();
+    if (supabase) {
+      const publicCards = selectCatalogRepresentativeTours(
+        publishedTours.tours,
+      ).map((tour) =>
+        adaptPublishedTourToFeaturedCard(tour, requestLocale.locale),
+      );
+      const tourIds = collectFeaturedCardTourIds(publicCards);
+      if (tourIds.length > 0) {
+        const priceMap = await loadTourCardReferencePrices(supabase, tourIds);
+        featuredCatalog = {
+          ...featuredCatalog,
+          tourCards: attachReferencePricesToFeaturedCards(publicCards, priceMap),
+        };
+      } else {
+        featuredCatalog = {
+          ...featuredCatalog,
+          tourCards: publicCards.map((card) => ({
+            ...card,
+            isMockPricing: false,
+          })),
+        };
+      }
+    }
+  }
   const currencyCookie = jar.get(CURRENCY_COOKIE_NAME)?.value;
   const initialCurrencyCode =
     canViewPrices &&

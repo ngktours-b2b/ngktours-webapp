@@ -4,12 +4,14 @@ import { useMemo, useState, useTransition } from "react";
 import {
   deleteTourMasterAction,
   reorderTourMasterAction,
+  saveTourCardReferencePaxTierAction,
   setTourMasterEnabledAction,
   upsertCancellationPolicyAction,
   upsertGuideLanguageAction,
   upsertPickupLocationAction,
   upsertServiceFeatureAction,
   upsertTourTaxonomyAction,
+  type TourCardReferencePaxTierActionResult,
   type TourMasterActionResult,
 } from "@/app/cmsadmin/dashboard/content/tours-master/actions";
 import { IconPicker } from "@/components/cms/IconPicker";
@@ -21,7 +23,9 @@ import {
   PICKUP_LOCATION_TRANSLATION_REGISTRY,
   TAXONOMY_TRANSLATION_REGISTRY,
 } from "@/lib/cms/tours-master-validation";
+import { DEFAULT_TOUR_CARD_REFERENCE_PAX_TIER } from "@/lib/tours/card-reference-price";
 import { setTranslationField } from "@/lib/i18n/translations";
+import { MAX_TOUR_PRICING_LEVELS } from "@/types/booking-engine";
 import type { PublicLanguage } from "@/types/locales";
 import type { CmsDestination } from "@/types/media";
 import {
@@ -112,6 +116,8 @@ type Props = {
   destinations: CmsDestination[];
   languages: PublicLanguage[];
   migrationPending: boolean;
+  tourCardReferencePaxTier: number;
+  tourManagerSettingsMigrationPending: boolean;
 };
 
 type TaxonomyDraft = {
@@ -222,6 +228,8 @@ export function ToursMasterDataClient({
   destinations,
   languages,
   migrationPending,
+  tourCardReferencePaxTier: initialTourCardReferencePaxTier,
+  tourManagerSettingsMigrationPending: initialTourManagerSettingsMigrationPending,
 }: Props) {
   const [bundle, setBundle] = useState<TourMasterDataBundle>(initialData);
   const [activeTab, setActiveTab] = useState<TabId>("categories");
@@ -230,6 +238,16 @@ export function ToursMasterDataClient({
     "all",
   );
   const [feedback, setFeedback] = useState<TourMasterActionResult | null>(null);
+  const [settingsFeedback, setSettingsFeedback] =
+    useState<TourCardReferencePaxTierActionResult | null>(null);
+  const [referencePaxTierInput, setReferencePaxTierInput] = useState(() =>
+    String(initialTourCardReferencePaxTier),
+  );
+  const [savedReferencePaxTier, setSavedReferencePaxTier] = useState(
+    initialTourCardReferencePaxTier,
+  );
+  const [tourManagerSettingsMigrationPending, setTourManagerSettingsMigrationPending] =
+    useState(initialTourManagerSettingsMigrationPending);
   const [isPending, startTransition] = useTransition();
 
   const [taxonomyDraft, setTaxonomyDraft] = useState<TaxonomyDraft>(() =>
@@ -281,6 +299,22 @@ export function ToursMasterDataClient({
       setBundle(result.bundle);
       onSuccess?.();
     }
+  };
+
+  const submitReferencePaxTier = () => {
+    startTransition(async () => {
+      const result = await saveTourCardReferencePaxTierAction({
+        tourCardReferencePaxTier: referencePaxTierInput,
+      });
+      setSettingsFeedback(result);
+      if (typeof result.migrationPending === "boolean") {
+        setTourManagerSettingsMigrationPending(result.migrationPending);
+      }
+      if (result.ok && result.tourCardReferencePaxTier != null) {
+        setSavedReferencePaxTier(result.tourCardReferencePaxTier);
+        setReferencePaxTierInput(String(result.tourCardReferencePaxTier));
+      }
+    });
   };
 
   const toggleEnabled = (entity: TourMasterEntity, id: string, nextEnabled: boolean) => {
@@ -534,6 +568,80 @@ export function ToursMasterDataClient({
           {feedback.message || feedback.error}
         </div>
       ) : null}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">
+            Tour Card Reference Pax Tier
+          </h2>
+          <p className="mt-1 max-w-3xl text-sm text-slate-500">
+            Controls the passenger tier used to derive the storefront tour card reference
+            unit price (default {DEFAULT_TOUR_CARD_REFERENCE_PAX_TIER}). This is pricing
+            display configuration only—not part of tour taxonomy, categories, or types.
+            Individual tours may still override this when enabled in tour pricing settings.
+          </p>
+        </div>
+
+        {tourManagerSettingsMigrationPending ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Tour Manager settings table or RPCs are not applied yet. Run the latest{" "}
+            <code>database-ngk-patch.sql</code> in the Supabase SQL Editor to save this
+            value. Until then, storefront cards use the default tier (
+            {DEFAULT_TOUR_CARD_REFERENCE_PAX_TIER}).
+          </div>
+        ) : null}
+
+        {settingsFeedback?.message || settingsFeedback?.error ? (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${
+              settingsFeedback.ok
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-rose-200 bg-rose-50 text-rose-900"
+            }`}
+          >
+            {settingsFeedback.message || settingsFeedback.error}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">
+              Reference pax tier
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={MAX_TOUR_PRICING_LEVELS}
+              step={1}
+              value={referencePaxTierInput}
+              onChange={(event) => setReferencePaxTierInput(event.target.value)}
+              className="w-full max-w-[12rem] rounded-lg border border-slate-200 px-3 py-2"
+              disabled={isPending || tourManagerSettingsMigrationPending}
+              aria-describedby="tour-card-reference-pax-tier-help"
+            />
+            <span
+              id="tour-card-reference-pax-tier-help"
+              className="mt-1 block text-xs text-slate-500"
+            >
+              Whole number from 1 to {MAX_TOUR_PRICING_LEVELS}. Saved value:{" "}
+              {savedReferencePaxTier}.
+            </span>
+          </label>
+          <button
+            type="button"
+            onClick={submitReferencePaxTier}
+            disabled={
+              isPending ||
+              tourManagerSettingsMigrationPending ||
+              referencePaxTierInput.trim() === ""
+            }
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+          >
+            <MaterialIcon name="save" className="!text-[18px]" />
+            Save reference tier
+          </button>
+        </div>
+      </section>
 
       {/* Tabs */}
       <div

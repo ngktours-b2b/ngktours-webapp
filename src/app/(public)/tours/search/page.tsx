@@ -12,7 +12,9 @@ import { loadCmsDestinations } from "@/lib/cms/media";
 import { loadPublishedSearchFilterSettingsOptional } from "@/lib/cms/search-filters/load-published-search-filters";
 import { getRequestLocale } from "@/lib/i18n/request-locale";
 import { createOptionalSupabaseServerClient } from "@/lib/supabase/server";
+import { attachReferencePricesToPublicTours } from "@/lib/tours/attach-card-reference-prices";
 import { filterTours } from "@/lib/tours/catalog-query";
+import { loadTourCardReferencePrices } from "@/lib/tours/load-tour-card-reference-prices";
 import { loadPublishedCmsTours } from "@/lib/tours/load-published-tours";
 import { parseToursSearchParams } from "@/lib/tours/search-url";
 import {
@@ -68,12 +70,25 @@ async function ToursSearchBody({ searchParams }: PageProps) {
         return canViewPrices ? pricedResults : toPublicTours(pricedResults);
       })()
     : publishedCms.status === "ok"
-      ? filterPublishedCmsTours(
-          selectCatalogRepresentativeTours(publishedCms.tours).map((tour) =>
-            adaptPublishedTourToPublicTour(tour, requestLocale.locale),
-          ),
-          params,
-        )
+      ? await (async () => {
+          const publicResults = filterPublishedCmsTours(
+            selectCatalogRepresentativeTours(publishedCms.tours).map((tour) =>
+              adaptPublishedTourToPublicTour(tour, requestLocale.locale),
+            ),
+            params,
+          );
+          if (!canViewPrices || !supabase) {
+            return publicResults.map((tour) => ({
+              ...tour,
+              isMockPricing: false,
+            }));
+          }
+          const priceMap = await loadTourCardReferencePrices(
+            supabase,
+            publicResults.map((tour) => tour.id),
+          );
+          return attachReferencePricesToPublicTours(publicResults, priceMap);
+        })()
       : [];
 
   const cmsDestinations = destinationsResult.destinations

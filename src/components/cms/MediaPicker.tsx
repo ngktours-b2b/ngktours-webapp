@@ -11,6 +11,7 @@ import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { Modal } from "@/components/ui/Modal";
 import {
   MEDIA_CATEGORIES,
+  type CmsDestination,
   type MediaAsset,
   type MediaCategory,
   type MediaRole,
@@ -29,10 +30,13 @@ type MediaPickerProps = {
   title?: string;
   initialCategory?: MediaCategory | "all";
   uploadCategory?: MediaCategory;
+  /** Prefill for the upload destination dropdown only — does not mutate parent records. */
   uploadDestinationSlug?: string | null;
   uploadContentSlug?: string | null;
   uploadContentTitle?: string | null;
   uploadMediaRole?: MediaRole;
+  /** Active CMS destinations for the upload Destination dropdown (Media Gallery style). */
+  destinations?: CmsDestination[];
   selectedIds?: string[];
   maxUploadBytes?: number;
   allowedMimeTypes?: string[];
@@ -45,6 +49,16 @@ const DEFAULT_MIME = [
   "image/gif",
   "image/svg+xml",
 ];
+
+function uploadCategoryRequiresDestination(category: MediaCategory): boolean {
+  return (
+    category === "tours" ||
+    category === "hotels" ||
+    category === "transfers" ||
+    category === "packages" ||
+    category === "destinations"
+  );
+}
 
 type MediaPickerDialogProps = Omit<MediaPickerProps, "open">;
 
@@ -59,14 +73,19 @@ function MediaPickerDialog({
   uploadContentSlug = null,
   uploadContentTitle = null,
   uploadMediaRole = "gallery",
+  destinations = [],
   selectedIds = [],
   maxUploadBytes = 10 * 1024 * 1024,
   allowedMimeTypes = DEFAULT_MIME,
 }: MediaPickerDialogProps) {
+  const needsUploadDestination = uploadCategoryRequiresDestination(uploadCategory);
   const [items, setItems] = useState<MediaAsset[]>([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<MediaCategory | "all">(initialCategory);
   const [selected, setSelected] = useState<string[]>(selectedIds);
+  const [destinationSlug, setDestinationSlug] = useState(
+    () => uploadDestinationSlug?.trim() ?? "",
+  );
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -116,6 +135,13 @@ function MediaPickerDialog({
 
   const handleUpload = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+
+    const selectedDestination = destinationSlug.trim();
+    if (needsUploadDestination && !selectedDestination) {
+      setError("Select a destination before uploading media for this category.");
+      return;
+    }
+
     const files = Array.from(fileList);
     startTransition(async () => {
       for (const file of files) {
@@ -128,12 +154,16 @@ function MediaPickerDialog({
           continue;
         }
 
+        const destinationForUpload = needsUploadDestination
+          ? selectedDestination
+          : null;
+
         const presign = await createMediaPresignedUploadAction({
           originalFilename: file.name,
           mimeType: file.type,
           fileSize: file.size,
           category: uploadCategory,
-          destinationSlug: uploadDestinationSlug,
+          destinationSlug: destinationForUpload,
           contentSlug: uploadContentSlug,
           contentTitle: uploadContentTitle,
           contentType: uploadCategory,
@@ -144,12 +174,17 @@ function MediaPickerDialog({
           continue;
         }
 
-        const put = await fetch(presign.upload.uploadUrl, {
-          method: "PUT",
-          headers: presign.upload.requiredHeaders,
-          body: file,
-        });
-        if (!put.ok) {
+        try {
+          const put = await fetch(presign.upload.uploadUrl, {
+            method: "PUT",
+            headers: presign.upload.requiredHeaders,
+            body: file,
+          });
+          if (!put.ok) {
+            setError(`Upload failed for ${file.name}`);
+            continue;
+          }
+        } catch {
           setError(`Upload failed for ${file.name}`);
           continue;
         }
@@ -160,7 +195,7 @@ function MediaPickerDialog({
           mimeType: file.type,
           fileSize: file.size,
           category: uploadCategory,
-          destinationSlug: uploadDestinationSlug,
+          destinationSlug: destinationForUpload,
           contentSlug: uploadContentSlug,
           contentTitle: uploadContentTitle,
           contentType: uploadCategory,
@@ -206,6 +241,7 @@ function MediaPickerDialog({
               value={category}
               onChange={(e) => setCategory(e.target.value as MediaCategory | "all")}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              aria-label="Browse media category"
             >
               <option value="all">All Media</option>
               {MEDIA_CATEGORIES.map((item) => (
@@ -214,6 +250,26 @@ function MediaPickerDialog({
                 </option>
               ))}
             </select>
+            {needsUploadDestination ? (
+              <div className="min-w-[10rem]">
+                <label className="sr-only" htmlFor="media-picker-upload-destination">
+                  Destination
+                </label>
+                <select
+                  id="media-picker-upload-destination"
+                  value={destinationSlug}
+                  onChange={(e) => setDestinationSlug(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="">Select destination</option>
+                  {destinations.map((item) => (
+                    <option key={item.id} value={item.slug}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">
               <MaterialIcon name="upload" className="text-[16px]" />
               Upload
@@ -226,6 +282,12 @@ function MediaPickerDialog({
               />
             </label>
           </div>
+          {needsUploadDestination ? (
+            <p className="text-[11px] text-slate-500">
+              Destination applies only to new uploads (R2 folder and media metadata). It does
+              not change the parent record&apos;s destination assignment.
+            </p>
+          ) : null}
           {error ? <p className="text-xs text-rose-600">{error}</p> : null}
         </div>
 

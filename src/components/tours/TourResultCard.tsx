@@ -253,12 +253,12 @@ export function TourResultCard({ tour, date, adults = 1, childCount = 0 }: Props
                     </span>
                   ) : null}
                 </div>
-              ) : (
+              ) : isMockPricing ? (
                 <>
                   <div className="flex items-center gap-1.5">
                     <p
-                      className={`amount ${isMockPricing ? "inline-block rounded px-1 mock-unwired" : ""}`}
-                      title={isMockPricing ? "Mock price — pricing engine not wired yet" : undefined}
+                      className="amount inline-block rounded px-1 mock-unwired"
+                      title="Mock price — pricing engine not wired yet"
                     >
                       {formatMoney("USD", 120)}
                     </p>
@@ -283,6 +283,18 @@ export function TourResultCard({ tour, date, adults = 1, childCount = 0 }: Props
                         </span>
                       </span>
                     ) : null}
+                  </div>
+                  <p className="per">per person</p>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <p
+                      className="amount"
+                      title="Reference price unavailable for the configured pax tier"
+                    >
+                      —
+                    </p>
                   </div>
                   <p className="per">per person</p>
                 </>

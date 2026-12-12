@@ -414,7 +414,7 @@ export async function confirmMediaUploadAction(
         status: "ready",
       })
       .eq("id", existing.id)
-      .select("*, cms_destinations(name, slug)")
+      .select("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)")
       .single();
 
     if (error || !data) {
@@ -466,7 +466,7 @@ export async function confirmMediaUploadAction(
       status: "ready",
       uploaded_by: gate.staff.userId,
     })
-    .select("*, cms_destinations(name, slug)")
+    .select("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)")
     .single();
 
   if (error || !data) {
@@ -547,7 +547,7 @@ export async function updateMediaMetadataAction(input: {
       sort_order: input.sortOrder,
     })
     .eq("id", idResult.data)
-    .select("*, cms_destinations(name, slug)")
+    .select("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)")
     .single();
 
   if (error || !data) {

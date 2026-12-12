@@ -421,7 +421,7 @@ export async function listMediaAssets(
     return q.range(from, to);
   };
 
-  let { data, error, count } = await buildQuery("*, cms_destinations(name, slug)");
+  let { data, error, count } = await buildQuery("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)");
 
   // Fallback without cms_destinations join if relationship/RLS on cms_destinations causes PGRST200/42501
   if (error && !isMissingTableError(error)) {
@@ -461,7 +461,7 @@ export async function getMediaAssetById(
 ): Promise<MediaAsset | null> {
   const { data, error } = await supabase
     .from("cms_media_assets")
-    .select("*, cms_destinations(name, slug)")
+    .select("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)")
     .eq("id", id)
     .maybeSingle();
 
@@ -478,7 +478,7 @@ export async function findMediaByFilenameCategory(
 ): Promise<MediaAsset | null> {
   let query = supabase
     .from("cms_media_assets")
-    .select("*, cms_destinations(name, slug)")
+    .select("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)")
     .eq("original_filename", originalFilename)
     .eq("category", category)
     .eq("status", "ready")
@@ -505,7 +505,7 @@ export async function findMediaByObjectKey(
 
   const { data, error } = await supabase
     .from("cms_media_assets")
-    .select("*, cms_destinations(name, slug)")
+    .select("*, cms_destinations!cms_media_assets_destination_id_fkey(name, slug)")
     .eq("object_key", key)
     .maybeSingle();
 

@@ -138,9 +138,8 @@
 
 :is(.detail-page, .tour-detail, .hotel-detail, .transfer-detail) .td-title {
   margin: 0 0 0.5rem;
-  font-size: clamp(1.125rem, 2vw, var(--font-size-h1, 36px));
-  font-weight: var(--font-weight-heading, 700);
-  line-height: var(--line-height-heading, 1.2);
+  font-size: clamp(1.125rem, 2vw, 1.875rem);
+  font-weight: 600;
   color: #0f172a;
   letter-spacing: -0.01em;
 }
@@ -173,9 +172,8 @@
 
 :is(.detail-page, .tour-detail, .hotel-detail, .transfer-detail) .td-about h3 {
   margin: 0 0 0.5rem;
-  font-size: var(--font-size-h4, 18px);
-  font-weight: var(--font-weight-heading, 700);
-  line-height: var(--line-height-heading, 1.2);
+  font-size: 1.125rem;
+  font-weight: 600;
   color: rgb(0 0 0 / 0.9);
 }
 
@@ -203,9 +201,8 @@
 :is(.detail-page, .tour-detail, .hotel-detail, .transfer-detail) .td-card h2,
 :is(.detail-page, .tour-detail, .hotel-detail, .transfer-detail) .td-card h3 {
   margin: 0 0 0.75rem;
-  font-size: var(--font-size-h4, 18px);
-  font-weight: var(--font-weight-heading, 700);
-  line-height: var(--line-height-heading, 1.2);
+  font-size: 1.05rem;
+  font-weight: 700;
   color: #0f172a;
 }
 

@@ -106,14 +106,15 @@ export function SiteHeader({
 
   const languages = prefs?.languages ?? [];
   const currencyOptions = prefs?.canViewPrices ? prefs.selectableCurrencies : [];
-  const preferencePending = Boolean(prefs?.isPreferencePending);
+  const localePending = Boolean(prefs?.isLocalePending);
+  const currencyPending = Boolean(prefs?.isCurrencyPending);
   const pathResolved = resolveStorefrontLocale({
     pathname,
     defaultLocale: prefs?.defaultLanguageCode ?? DEFAULT_FALLBACK_LANGUAGE_CODE,
     enabledLocales: languages.map((l) => l.code),
   });
-  // URL is source of truth; during an in-flight switch prefer optimistic prefs.locale.
-  const activeLocale = preferencePending
+  // URL is source of truth; during an in-flight language switch prefer optimistic prefs.locale.
+  const activeLocale = localePending
     ? (prefs?.locale ?? pathResolved.locale)
     : pathResolved.locale;
   const activeCurrencyCode = prefs?.currencyCode ?? "USD";
@@ -296,8 +297,8 @@ export function SiteHeader({
                   type="button"
                   className="hd-chip"
                   aria-expanded={currencyOpen}
-                  aria-busy={preferencePending || undefined}
-                  disabled={preferencePending}
+                  aria-busy={currencyPending || undefined}
+                  disabled={currencyPending}
                   onClick={() => {
                     setCurrencyOpen((v) => !v);
                     setLangOpen(false);
@@ -313,7 +314,7 @@ export function SiteHeader({
                       type="button"
                       className="hd-menu-item"
                       role="menuitem"
-                      disabled={preferencePending}
+                      disabled={currencyPending}
                       onClick={() => {
                         prefs?.setCurrencyCode(c.code);
                         setCurrencyOpen(false);
@@ -337,8 +338,8 @@ export function SiteHeader({
                   type="button"
                   className="hd-chip"
                   aria-expanded={langOpen}
-                  aria-busy={preferencePending || undefined}
-                  disabled={preferencePending}
+                  aria-busy={localePending || undefined}
+                  disabled={localePending}
                   onClick={() => {
                     setLangOpen((v) => !v);
                     setCurrencyOpen(false);
@@ -354,7 +355,7 @@ export function SiteHeader({
                       type="button"
                       className="hd-menu-item"
                       role="menuitem"
-                      disabled={preferencePending}
+                      disabled={localePending}
                       onClick={() => {
                         prefs?.setLocale(l.code);
                         setLangOpen(false);
@@ -486,8 +487,8 @@ export function SiteHeader({
                 type="button"
                 className="hd-menu-item"
                 aria-expanded={mobileSection === "currency"}
-                aria-busy={preferencePending || undefined}
-                disabled={preferencePending}
+                aria-busy={currencyPending || undefined}
+                disabled={currencyPending}
                 onClick={() => setMobileSection((s) => (s === "currency" ? "" : "currency"))}
               >
                 <MaterialIcon name="payments" className="!text-[20px]" />
@@ -504,7 +505,7 @@ export function SiteHeader({
                       key={c.code}
                       type="button"
                       className="hd-menu-item"
-                      disabled={preferencePending}
+                      disabled={currencyPending}
                       onClick={() => {
                         prefs?.setCurrencyCode(c.code);
                         setMobileSection("");
@@ -529,8 +530,8 @@ export function SiteHeader({
                 type="button"
                 className="hd-menu-item"
                 aria-expanded={mobileSection === "language"}
-                aria-busy={preferencePending || undefined}
-                disabled={preferencePending}
+                aria-busy={localePending || undefined}
+                disabled={localePending}
                 onClick={() => setMobileSection((s) => (s === "language" ? "" : "language"))}
               >
                 <MaterialIcon name="language" className="!text-[20px]" />
@@ -549,7 +550,7 @@ export function SiteHeader({
                       key={l.code}
                       type="button"
                       className="hd-menu-item"
-                      disabled={preferencePending}
+                      disabled={localePending}
                       onClick={() => {
                         prefs?.setLocale(l.code);
                         setMobileSection("");

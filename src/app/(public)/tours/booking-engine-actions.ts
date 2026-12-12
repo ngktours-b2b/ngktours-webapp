@@ -23,7 +23,10 @@ import {
 } from "@/lib/engines/booking/service";
 import { buildPolicySnapshotPayload } from "@/lib/engines/booking/state-machine";
 import { buildTourPricingSnapshot } from "@/lib/engines/pricing/tour-calculator";
-import { evaluateStorefrontTourViaScopedRpc } from "@/lib/engines/storefront-evaluation-loader";
+import {
+  evaluateStorefrontTourViaScopedRpc,
+  loadStorefrontTourCalendarSelectableDates,
+} from "@/lib/engines/storefront-evaluation-loader";
 import { parseTourPricingOverrideSettings } from "@/lib/engines/tour-settings-validation";
 import { enforceRateLimit } from "@/lib/security/rate-limit-enforce";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -90,6 +93,96 @@ function sanitizeExtrasInput(
     cleaned.push({ extraId, quantity: qty });
   }
   return cleaned;
+}
+
+/**
+ * Resolves Tour Detail calendar buckets for an inclusive month/range using the
+ * central Availability Engine (same rules as single-date booking).
+ * Returns selectable dates plus closed/non-operating/blackout dates for UI markers.
+ */
+export async function loadStorefrontTourCalendarAvailabilityAction(input: {
+  tourId: string;
+  fromDate: string;
+  toDate: string;
+  adults?: number;
+  children?: number;
+  infants?: number;
+}): Promise<
+  | { ok: true; selectableDates: string[]; closedDates: string[] }
+  | { ok: false; error: string }
+> {
+  const supabase = await createSupabaseServerClient();
+  const mfa = await assertMfaSatisfied(supabase);
+  if (!mfa.ok) {
+    return {
+      ok: false,
+      error: "Multi-factor authentication verification is required to view pricing.",
+    };
+  }
+
+  const viewer = await getVerifiedStorefrontUserContext(supabase);
+  if (!viewer || !canViewStorefrontPrices(viewer)) {
+    return {
+      ok: false,
+      error: "Approved B2B agent or authorized staff access is required to view pricing.",
+    };
+  }
+
+  if (!UUID_RE.test(input.tourId)) {
+    return { ok: false, error: "Invalid tour identifier." };
+  }
+  if (!ISO_DATE_RE.test(input.fromDate) || !ISO_DATE_RE.test(input.toDate)) {
+    return { ok: false, error: "Invalid calendar date range." };
+  }
+  if (input.fromDate > input.toDate) {
+    return { ok: false, error: "Invalid calendar date range." };
+  }
+
+  // Cap range to keep calendar requests bounded (about two months).
+  const fromMs = Date.parse(`${input.fromDate}T00:00:00.000Z`);
+  const toMs = Date.parse(`${input.toDate}T00:00:00.000Z`);
+  if (
+    !Number.isFinite(fromMs) ||
+    !Number.isFinite(toMs) ||
+    toMs - fromMs > 62 * 86_400_000
+  ) {
+    return { ok: false, error: "Calendar range is too large." };
+  }
+
+  const adults = Math.trunc(Number(input.adults ?? 1));
+  const children = Math.trunc(Number(input.children ?? 0));
+  const infants = Math.trunc(Number(input.infants ?? 0));
+  if (!Number.isFinite(adults) || adults < 1 || adults > 500) {
+    return { ok: false, error: "At least 1 adult is required." };
+  }
+  if (!Number.isFinite(children) || children < 0 || children > 500) {
+    return { ok: false, error: "Invalid children count." };
+  }
+  if (!Number.isFinite(infants) || infants < 0 || infants > 50) {
+    return { ok: false, error: "Invalid infants count." };
+  }
+
+  const rl = await enforceRateLimit({
+    key: `storefront:tour:calendar:${viewer.userId}`,
+    limit: 60,
+    windowMs: 60_000,
+    fallback: process.env.NODE_ENV === "production" ? "deny" : "memory",
+  });
+  if (!rl.allowed) {
+    return { ok: false, error: "Too many calendar requests. Please try again shortly." };
+  }
+
+  const requestedPax = adults + children + infants;
+  return loadStorefrontTourCalendarSelectableDates(
+    supabase,
+    {
+      tourId: input.tourId,
+      fromDate: input.fromDate,
+      toDate: input.toDate,
+      requestedPax,
+    },
+    viewer,
+  );
 }
 
 /**

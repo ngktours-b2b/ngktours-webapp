@@ -1,4 +1,4 @@
-﻿-- ============================================================================
+-- ============================================================================
 -- NGK Tours - Canonical FULL Database Schema (database-ngk.sql)
 -- ============================================================================
 -- PURPOSE: Complete consolidated schema (source of truth for new/empty databases).
@@ -14467,6 +14467,21 @@ BEGIN
     RAISE EXCEPTION 'pricing config does not match tour' USING ERRCODE = '23503';
   END IF;
 
+  -- NGK allows only one active adult_indexed matrix per pricing_config_id.
+  IF COALESCE(p_is_active, true) = true
+     AND p_pricing_model = 'adult_indexed'
+     AND EXISTS (
+       SELECT 1
+         FROM public.tour_pricing_rules r
+        WHERE r.pricing_config_id = p_pricing_config_id
+          AND r.is_active = true
+          AND r.pricing_model = 'adult_indexed'
+          AND (p_rule_id IS NULL OR r.id <> p_rule_id)
+     ) THEN
+    RAISE EXCEPTION 'duplicate_active_adult_indexed_matrix'
+      USING ERRCODE = 'P0001';
+  END IF;
+
   IF p_rule_id IS NOT NULL THEN
     UPDATE public.tour_pricing_rules
     SET
@@ -15167,6 +15182,69 @@ ALTER TABLE public.tour_pricing_rules
 
 ALTER TABLE public.tour_pricing_rules
   ALTER COLUMN pricing_model SET DEFAULT 'adult_indexed';
+
+-- One active adult_indexed matrix per tour pricing configuration (NGK business rule).
+-- Fail closed when duplicates already exist; never auto-deactivate or delete rows.
+DO $$
+DECLARE
+  v_dup_count integer;
+  v_sample text;
+BEGIN
+  SELECT COUNT(*)::integer
+    INTO v_dup_count
+    FROM (
+      SELECT r.pricing_config_id
+        FROM public.tour_pricing_rules r
+       WHERE r.is_active = true
+         AND r.pricing_model = 'adult_indexed'
+       GROUP BY r.pricing_config_id
+      HAVING COUNT(*) > 1
+    ) d;
+
+  IF v_dup_count > 0 THEN
+    SELECT pg_catalog.string_agg(
+             pg_catalog.format(
+               'tour=%s config=%s rules=[%s]',
+               x.tour_id::text,
+               x.pricing_config_id::text,
+               x.rule_ids
+             ),
+             '; '
+           )
+      INTO v_sample
+      FROM (
+        SELECT
+          r.tour_id,
+          r.pricing_config_id,
+          pg_catalog.string_agg(r.id::text, ',' ORDER BY r.created_at ASC, r.id ASC) AS rule_ids
+          FROM public.tour_pricing_rules r
+         WHERE r.is_active = true
+           AND r.pricing_model = 'adult_indexed'
+           AND r.pricing_config_id IN (
+             SELECT r2.pricing_config_id
+               FROM public.tour_pricing_rules r2
+              WHERE r2.is_active = true
+                AND r2.pricing_model = 'adult_indexed'
+              GROUP BY r2.pricing_config_id
+             HAVING COUNT(*) > 1
+           )
+         GROUP BY r.tour_id, r.pricing_config_id
+         ORDER BY r.tour_id, r.pricing_config_id
+         LIMIT 20
+      ) x;
+
+    RAISE EXCEPTION
+      'Cannot create tour_pricing_rules_one_active_adult_indexed_uidx: % pricing_config_id value(s) have multiple active adult_indexed rules. Resolve manually (keep one active; set others is_active=false). Affected (sample): %',
+      v_dup_count,
+      COALESCE(v_sample, '(none)')
+      USING ERRCODE = 'P0001';
+  END IF;
+END;
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS tour_pricing_rules_one_active_adult_indexed_uidx
+  ON public.tour_pricing_rules (pricing_config_id)
+  WHERE is_active = true AND pricing_model = 'adult_indexed';
 
 -- --------------------------------------------------------------------------
 -- 2. Individually Entered Tour Passenger Pricing Levels (Adult 1..N, Child 1..N)
@@ -19575,9 +19653,10 @@ GRANT EXECUTE ON FUNCTION public.admin_update_portal_user(uuid, text, text, uuid
 -- ============================================================================
 -- CMS TYPOGRAPHY MODULE — PHASE 1: SCHEMA, RBAC, VALIDATION & AUDITED RPCS
 -- ============================================================================
--- Singleton typography configuration for independent Storefront and CMS scopes.
+-- Singleton font-family configuration for independent Storefront and CMS scopes.
 --   - Permission: cms.typography.manage (granted to super_admin and admin only)
 --   - Table: public.cms_typography_settings (id = 1, public SELECT, no client writes)
+--   - Config shape: { "fontFamily": "alexandria" } only (sizes/weights are not stored)
 --   - Audited SECURITY DEFINER RPCs:
 --       * public.admin_update_cms_typography_settings(jsonb, jsonb)
 --       * public.admin_reset_cms_typography_settings()
@@ -19589,7 +19668,7 @@ VALUES (
   'cms',
   'cms',
   'Manage Typography',
-  'Configure independent Storefront and CMS typography settings.'
+  'Configure independent Storefront and CMS font-family settings.'
 )
 ON CONFLICT (code) DO UPDATE
   SET module = EXCLUDED.module,
@@ -19616,39 +19695,10 @@ IMMUTABLE
 SET search_path = ''
 AS $$
 BEGIN
-  IF p_scope = 'storefront' THEN
+  IF p_scope IN ('storefront', 'cms') THEN
+    -- Font-family selection only; sizes/weights/line-heights are component-owned.
     RETURN pg_catalog.jsonb_build_object(
-      'fontFamily', 'alexandria',
-      'bodyWeight', 400,
-      'headingWeight', 700,
-      'navWeight', 500,
-      'buttonWeight', 500,
-      'bodySizePx', 14,
-      'smallSizePx', 12,
-      'h1SizePx', 36,
-      'h2SizePx', 28,
-      'h3SizePx', 22,
-      'h4SizePx', 18,
-      'bodyLineHeight', 1.5,
-      'headingLineHeight', 1.2,
-      'letterSpacingEm', 0
-    );
-  ELSIF p_scope = 'cms' THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'fontFamily', 'alexandria',
-      'bodyWeight', 400,
-      'headingWeight', 600,
-      'navWeight', 500,
-      'buttonWeight', 500,
-      'bodySizePx', 14,
-      'smallSizePx', 12,
-      'h1SizePx', 28,
-      'h2SizePx', 22,
-      'h3SizePx', 18,
-      'h4SizePx', 16,
-      'bodyLineHeight', 1.5,
-      'headingLineHeight', 1.25,
-      'letterSpacingEm', 0
+      'fontFamily', 'alexandria'
     );
   END IF;
 
@@ -19670,39 +19720,10 @@ IMMUTABLE
 SET search_path = ''
 AS $$
 DECLARE
-  v_allowed_keys CONSTANT text[] := ARRAY[
-    'fontFamily',
-    'bodyWeight',
-    'headingWeight',
-    'navWeight',
-    'buttonWeight',
-    'bodySizePx',
-    'smallSizePx',
-    'h1SizePx',
-    'h2SizePx',
-    'h3SizePx',
-    'h4SizePx',
-    'bodyLineHeight',
-    'headingLineHeight',
-    'letterSpacingEm'
-  ];
-  v_supported_weights CONSTANT integer[] := ARRAY[100, 200, 300, 400, 500, 600, 700, 800, 900];
+  v_allowed_keys CONSTANT text[] := ARRAY['fontFamily'];
   v_key text;
   v_key_count integer := 0;
   v_font_family text;
-  v_body_weight numeric;
-  v_heading_weight numeric;
-  v_nav_weight numeric;
-  v_button_weight numeric;
-  v_body_size numeric;
-  v_small_size numeric;
-  v_h1_size numeric;
-  v_h2_size numeric;
-  v_h3_size numeric;
-  v_h4_size numeric;
-  v_body_lh numeric;
-  v_heading_lh numeric;
-  v_letter_spacing numeric;
 BEGIN
   IF p_config IS NULL OR pg_catalog.jsonb_typeof(p_config) <> 'object' THEN
     RAISE EXCEPTION '% typography configuration must be a JSON object.', p_scope
@@ -19731,86 +19752,8 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
-  -- Weights (strict numeric integers within Alexandria 100..900)
-  IF pg_catalog.jsonb_typeof(p_config -> 'bodyWeight') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'headingWeight') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'navWeight') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'buttonWeight') <> 'number' THEN
-    RAISE EXCEPTION '% font weights must be numeric.', p_scope USING ERRCODE = 'P0001';
-  END IF;
-
-  v_body_weight := (p_config ->> 'bodyWeight')::numeric;
-  v_heading_weight := (p_config ->> 'headingWeight')::numeric;
-  v_nav_weight := (p_config ->> 'navWeight')::numeric;
-  v_button_weight := (p_config ->> 'buttonWeight')::numeric;
-
-  IF v_body_weight <> pg_catalog.trunc(v_body_weight) OR NOT (v_body_weight::integer = ANY (v_supported_weights))
-     OR v_heading_weight <> pg_catalog.trunc(v_heading_weight) OR NOT (v_heading_weight::integer = ANY (v_supported_weights))
-     OR v_nav_weight <> pg_catalog.trunc(v_nav_weight) OR NOT (v_nav_weight::integer = ANY (v_supported_weights))
-     OR v_button_weight <> pg_catalog.trunc(v_button_weight) OR NOT (v_button_weight::integer = ANY (v_supported_weights)) THEN
-    RAISE EXCEPTION '% contains an unsupported font weight.', p_scope USING ERRCODE = 'P0001';
-  END IF;
-
-  -- Sizes (strict numeric integers within bounds)
-  IF pg_catalog.jsonb_typeof(p_config -> 'bodySizePx') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'smallSizePx') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'h1SizePx') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'h2SizePx') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'h3SizePx') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'h4SizePx') <> 'number' THEN
-    RAISE EXCEPTION '% font sizes must be numeric.', p_scope USING ERRCODE = 'P0001';
-  END IF;
-
-  v_body_size := (p_config ->> 'bodySizePx')::numeric;
-  v_small_size := (p_config ->> 'smallSizePx')::numeric;
-  v_h1_size := (p_config ->> 'h1SizePx')::numeric;
-  v_h2_size := (p_config ->> 'h2SizePx')::numeric;
-  v_h3_size := (p_config ->> 'h3SizePx')::numeric;
-  v_h4_size := (p_config ->> 'h4SizePx')::numeric;
-
-  IF v_body_size <> pg_catalog.trunc(v_body_size) OR v_body_size < 12 OR v_body_size > 18
-     OR v_small_size <> pg_catalog.trunc(v_small_size) OR v_small_size < 10 OR v_small_size > 15
-     OR v_h1_size <> pg_catalog.trunc(v_h1_size) OR v_h1_size < 24 OR v_h1_size > 56
-     OR v_h2_size <> pg_catalog.trunc(v_h2_size) OR v_h2_size < 20 OR v_h2_size > 44
-     OR v_h3_size <> pg_catalog.trunc(v_h3_size) OR v_h3_size < 16 OR v_h3_size > 32
-     OR v_h4_size <> pg_catalog.trunc(v_h4_size) OR v_h4_size < 14 OR v_h4_size > 24 THEN
-    RAISE EXCEPTION '% font sizes are outside allowed bounds.', p_scope USING ERRCODE = 'P0001';
-  END IF;
-
-  -- Line heights & letter spacing (strict numeric decimals within bounds)
-  IF pg_catalog.jsonb_typeof(p_config -> 'bodyLineHeight') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'headingLineHeight') <> 'number'
-     OR pg_catalog.jsonb_typeof(p_config -> 'letterSpacingEm') <> 'number' THEN
-    RAISE EXCEPTION '% line heights and letter spacing must be numeric.', p_scope
-      USING ERRCODE = 'P0001';
-  END IF;
-
-  v_body_lh := (p_config ->> 'bodyLineHeight')::numeric;
-  v_heading_lh := (p_config ->> 'headingLineHeight')::numeric;
-  v_letter_spacing := (p_config ->> 'letterSpacingEm')::numeric;
-
-  IF v_body_lh < 1.2 OR v_body_lh > 2.0
-     OR v_heading_lh < 1.05 OR v_heading_lh > 1.5
-     OR v_letter_spacing < -0.04 OR v_letter_spacing > 0.08 THEN
-    RAISE EXCEPTION '% line heights or letter spacing are outside allowed bounds.', p_scope
-      USING ERRCODE = 'P0001';
-  END IF;
-
   RETURN pg_catalog.jsonb_build_object(
-    'fontFamily', v_font_family,
-    'bodyWeight', v_body_weight::integer,
-    'headingWeight', v_heading_weight::integer,
-    'navWeight', v_nav_weight::integer,
-    'buttonWeight', v_button_weight::integer,
-    'bodySizePx', v_body_size::integer,
-    'smallSizePx', v_small_size::integer,
-    'h1SizePx', v_h1_size::integer,
-    'h2SizePx', v_h2_size::integer,
-    'h3SizePx', v_h3_size::integer,
-    'h4SizePx', v_h4_size::integer,
-    'bodyLineHeight', pg_catalog.round(v_body_lh, 3),
-    'headingLineHeight', pg_catalog.round(v_heading_lh, 3),
-    'letterSpacingEm', pg_catalog.round(v_letter_spacing, 3)
+    'fontFamily', v_font_family
   );
 END;
 $$;
@@ -19998,5 +19941,415 @@ $$;
 
 REVOKE ALL ON FUNCTION public.admin_reset_cms_typography_settings() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_reset_cms_typography_settings() TO authenticated;
+
+-- Preserve selected fontFamily while stripping legacy size/weight/line-height keys.
+-- Non-destructive: table and columns retained; only JSONB payload shape is narrowed.
+UPDATE public.cms_typography_settings
+SET
+  storefront_config = pg_catalog.jsonb_build_object(
+    'fontFamily',
+    COALESCE(
+      NULLIF(storefront_config ->> 'fontFamily', ''),
+      'alexandria'
+    )
+  ),
+  cms_config = pg_catalog.jsonb_build_object(
+    'fontFamily',
+    COALESCE(
+      NULLIF(cms_config ->> 'fontFamily', ''),
+      'alexandria'
+    )
+  )
+WHERE id = 1
+  AND (
+    storefront_config ?| ARRAY[
+      'bodyWeight', 'headingWeight', 'navWeight', 'buttonWeight',
+      'bodySizePx', 'smallSizePx', 'h1SizePx', 'h2SizePx', 'h3SizePx', 'h4SizePx',
+      'bodyLineHeight', 'headingLineHeight', 'letterSpacingEm'
+    ]
+    OR cms_config ?| ARRAY[
+      'bodyWeight', 'headingWeight', 'navWeight', 'buttonWeight',
+      'bodySizePx', 'smallSizePx', 'h1SizePx', 'h2SizePx', 'h3SizePx', 'h4SizePx',
+      'bodyLineHeight', 'headingLineHeight', 'letterSpacingEm'
+    ]
+    OR NOT (storefront_config ? 'fontFamily')
+    OR NOT (cms_config ? 'fontFamily')
+  );
+
+-- ============================================================================
+-- TOUR MANAGER SETTINGS — TOUR CARD REFERENCE PAX TIER
+-- ============================================================================
+-- Tour Manager-only singleton (NOT engine_global_defaults). Used by Tours Setting
+-- page for the Tour Card Reference Pax Tier display setting (default 20).
+-- Storefront authorized buyers resolve exact adult_indexed matrix unit prices via
+-- storefront_list_tour_card_reference_prices (no booking totals / no silent tier swap).
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.cms_tour_manager_settings (
+  id smallint PRIMARY KEY DEFAULT 1
+    CONSTRAINT cms_tour_manager_settings_singleton_chk CHECK (id = 1),
+  tour_card_reference_pax_tier integer NOT NULL DEFAULT 20
+    CONSTRAINT cms_tour_manager_settings_card_pax_tier_chk
+      CHECK (tour_card_reference_pax_tier >= 1 AND tour_card_reference_pax_tier <= 500),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid NULL REFERENCES public.profiles(id) ON DELETE SET NULL
+);
+
+DROP TRIGGER IF EXISTS cms_tour_manager_settings_set_updated_at
+  ON public.cms_tour_manager_settings;
+CREATE TRIGGER cms_tour_manager_settings_set_updated_at
+  BEFORE UPDATE ON public.cms_tour_manager_settings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.cms_tour_manager_settings ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.cms_tour_manager_settings FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.cms_tour_manager_settings TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.cms_tour_manager_settings TO service_role;
+
+DROP POLICY IF EXISTS cms_tour_manager_settings_select_authenticated
+  ON public.cms_tour_manager_settings;
+CREATE POLICY cms_tour_manager_settings_select_authenticated
+  ON public.cms_tour_manager_settings
+  FOR SELECT
+  TO authenticated
+  USING (true);
+
+INSERT INTO public.cms_tour_manager_settings (id, tour_card_reference_pax_tier)
+VALUES (1, 20)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.admin_get_cms_tour_manager_settings()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.cms_tour_manager_settings%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR (
+      public.current_user_has_cms_access()
+      AND public.current_user_has_permission('cms.content.manage')
+    )
+  ) THEN
+    RAISE EXCEPTION 'Missing permission to manage tour settings.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_row
+    FROM public.cms_tour_manager_settings
+   WHERE id = 1;
+
+  IF NOT FOUND THEN
+    INSERT INTO public.cms_tour_manager_settings (id, tour_card_reference_pax_tier)
+    VALUES (1, 20)
+    RETURNING * INTO v_row;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'ok', true,
+    'tour_card_reference_pax_tier', v_row.tour_card_reference_pax_tier,
+    'updated_at', v_row.updated_at,
+    'updated_by', v_row.updated_by
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_get_cms_tour_manager_settings() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_get_cms_tour_manager_settings() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.admin_upsert_cms_tour_manager_settings(
+  p_tour_card_reference_pax_tier integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_actor_email text;
+  v_before integer;
+  v_row public.cms_tour_manager_settings%ROWTYPE;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT (
+    public.current_user_is_super_admin()
+    OR (
+      public.current_user_has_cms_access()
+      AND public.current_user_has_permission('cms.content.manage')
+    )
+  ) THEN
+    RAISE EXCEPTION 'Missing permission to manage tour settings.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_tour_card_reference_pax_tier IS NULL
+     OR p_tour_card_reference_pax_tier < 1
+     OR p_tour_card_reference_pax_tier > 500 THEN
+    RAISE EXCEPTION 'Tour card reference pax tier must be an integer between 1 and 500.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT p.email INTO v_actor_email
+    FROM public.profiles p
+   WHERE p.id = v_actor_id;
+
+  SELECT s.tour_card_reference_pax_tier INTO v_before
+    FROM public.cms_tour_manager_settings s
+   WHERE s.id = 1;
+
+  INSERT INTO public.cms_tour_manager_settings (
+    id,
+    tour_card_reference_pax_tier,
+    updated_at,
+    updated_by
+  )
+  VALUES (1, p_tour_card_reference_pax_tier, now(), v_actor_id)
+  ON CONFLICT (id) DO UPDATE
+    SET tour_card_reference_pax_tier = EXCLUDED.tour_card_reference_pax_tier,
+        updated_at = now(),
+        updated_by = v_actor_id
+  RETURNING * INTO v_row;
+
+  PERFORM public.internal_write_audit_log(
+    v_actor_id,
+    v_actor_email,
+    'cms.tour_manager_settings.upsert',
+    'cms_tour_manager_settings',
+    '1',
+    pg_catalog.jsonb_build_object(
+      'before', pg_catalog.jsonb_build_object(
+        'tour_card_reference_pax_tier', v_before
+      ),
+      'after', pg_catalog.jsonb_build_object(
+        'tour_card_reference_pax_tier', v_row.tour_card_reference_pax_tier
+      )
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'ok', true,
+    'tour_card_reference_pax_tier', v_row.tour_card_reference_pax_tier,
+    'updated_at', v_row.updated_at,
+    'updated_by', v_row.updated_by
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_upsert_cms_tour_manager_settings(integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_upsert_cms_tour_manager_settings(integer) TO authenticated;
+
+-- Tour-card display prices: direct adult_indexed matrix unit lookup.
+-- p_service_date is accepted for call-site compatibility but intentionally unused —
+-- card prices must not vary by service date, weekday, or date-validity windows.
+CREATE OR REPLACE FUNCTION public.storefront_list_tour_card_reference_prices(
+  p_tour_ids uuid[],
+  p_service_date date DEFAULT (timezone('utc', now()))::date
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_global_tier integer := 20;
+  v_base_currency text := 'USD';
+  v_results jsonb := '[]'::jsonb;
+  v_tour_id uuid;
+  v_unique_ids uuid[];
+  v_config public.service_pricing_configs%ROWTYPE;
+  v_rule public.tour_pricing_rules%ROWTYPE;
+  v_level public.tour_pricing_levels%ROWTYPE;
+  v_override_enabled boolean := false;
+  v_override_tier integer := NULL;
+  v_override_tier_num numeric;
+  v_effective_tier integer;
+  v_currency text;
+BEGIN
+  -- Keep signature stable; card display ignores service date on purpose.
+  PERFORM p_service_date;
+
+  IF auth.uid() IS NULL OR NOT public.current_user_has_verified_mfa() THEN
+    RAISE EXCEPTION 'mfa_required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT public.current_user_is_eligible_storefront_buyer() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_tour_ids IS NULL OR pg_catalog.array_length(p_tour_ids, 1) IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('ok', true, 'items', '[]'::jsonb);
+  END IF;
+
+  IF pg_catalog.array_length(p_tour_ids, 1) > 100 THEN
+    RAISE EXCEPTION 'too_many_tour_ids' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT COALESCE(
+    (
+      SELECT ARRAY(
+        SELECT DISTINCT x
+        FROM pg_catalog.unnest(p_tour_ids) AS x
+        WHERE x IS NOT NULL
+      )
+    ),
+    ARRAY[]::uuid[]
+  )
+    INTO v_unique_ids;
+
+  SELECT s.tour_card_reference_pax_tier
+    INTO v_global_tier
+    FROM public.cms_tour_manager_settings s
+   WHERE s.id = 1;
+  IF NOT FOUND THEN
+    v_global_tier := 20;
+  END IF;
+
+  SELECT d.base_currency
+    INTO v_base_currency
+    FROM public.engine_global_defaults d
+   WHERE d.scope = 'global'
+   LIMIT 1;
+  IF v_base_currency IS NULL OR btrim(v_base_currency) = '' THEN
+    v_base_currency := 'USD';
+  END IF;
+
+  FOREACH v_tour_id IN ARRAY v_unique_ids LOOP
+    -- Published-only
+    IF NOT EXISTS (
+      SELECT 1 FROM public.tours t
+       WHERE t.id = v_tour_id AND t.status = 'published'
+    ) THEN
+      v_results := v_results || pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'tourId', v_tour_id,
+          'ok', false,
+          'code', 'tour_unavailable'
+        )
+      );
+      CONTINUE;
+    END IF;
+
+    SELECT *
+      INTO v_config
+      FROM public.service_pricing_configs c
+     WHERE c.service_type = 'tour'
+       AND c.service_id = v_tour_id
+     LIMIT 1;
+
+    IF NOT FOUND OR v_config.is_active IS NOT TRUE THEN
+      v_results := v_results || pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'tourId', v_tour_id,
+          'ok', false,
+          'code', 'pricing_inactive'
+        )
+      );
+      CONTINUE;
+    END IF;
+
+    -- Display-only override keys in override_settings (ignored by booking quotes).
+    -- cardReferencePaxTier must be a JSON number that is mathematically integral in 1..500.
+    -- Invalid/fractional/out-of-range values fall back to the Tour Manager global tier.
+    v_override_enabled := false;
+    v_override_tier := NULL;
+    v_override_tier_num := NULL;
+    IF pg_catalog.jsonb_typeof(v_config.override_settings) = 'object' THEN
+      IF (v_config.override_settings -> 'cardReferencePaxTierOverrideEnabled') = 'true'::jsonb THEN
+        v_override_enabled := true;
+      END IF;
+      IF pg_catalog.jsonb_typeof(v_config.override_settings -> 'cardReferencePaxTier') = 'number' THEN
+        v_override_tier_num := (v_config.override_settings ->> 'cardReferencePaxTier')::numeric;
+        IF v_override_tier_num IS NOT NULL
+           AND v_override_tier_num = floor(v_override_tier_num)
+           AND v_override_tier_num >= 1
+           AND v_override_tier_num <= 500 THEN
+          v_override_tier := v_override_tier_num::integer;
+        END IF;
+      END IF;
+    END IF;
+
+    IF v_override_enabled AND v_override_tier IS NOT NULL THEN
+      v_effective_tier := v_override_tier;
+    ELSE
+      v_effective_tier := v_global_tier;
+    END IF;
+
+    v_currency := COALESCE(NULLIF(btrim(v_config.currency_code), ''), v_base_currency);
+
+    -- Single active adult_indexed matrix (enforced by
+    -- tour_pricing_rules_one_active_adult_indexed_uidx).
+    -- Intentionally ignores valid_from/valid_to, days_of_week, and min/max pax.
+    SELECT r.*
+      INTO v_rule
+      FROM public.tour_pricing_rules r
+     WHERE r.tour_id = v_tour_id
+       AND r.pricing_config_id = v_config.id
+       AND r.is_active = true
+       AND r.pricing_model = 'adult_indexed'
+     LIMIT 1;
+
+    IF NOT FOUND THEN
+      v_results := v_results || pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'tourId', v_tour_id,
+          'ok', false,
+          'code', 'no_matching_rule',
+          'paxTier', v_effective_tier
+        )
+      );
+      CONTINUE;
+    END IF;
+
+    -- Exact stored matrix unit at the effective reference pax index (no booking math).
+    SELECT l.*
+      INTO v_level
+      FROM public.tour_pricing_levels l
+     WHERE l.pricing_rule_id = v_rule.id
+       AND l.pax_index = v_effective_tier
+     LIMIT 1;
+
+    IF NOT FOUND THEN
+      v_results := v_results || pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'tourId', v_tour_id,
+          'ok', false,
+          'code', 'missing_pricing_level',
+          'paxTier', v_effective_tier
+        )
+      );
+      CONTINUE;
+    END IF;
+
+    v_results := v_results || pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object(
+        'tourId', v_tour_id,
+        'ok', true,
+        'paxTier', v_effective_tier,
+        'currencyCode', v_currency,
+        'adultUnitMinor', v_level.adult_price_minor
+      )
+    );
+  END LOOP;
+
+  RETURN pg_catalog.jsonb_build_object('ok', true, 'items', v_results);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.storefront_list_tour_card_reference_prices(uuid[], date) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.storefront_list_tour_card_reference_prices(uuid[], date) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

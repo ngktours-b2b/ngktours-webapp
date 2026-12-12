@@ -273,6 +273,9 @@ export function mapSafeAdminError(error: SupabaseLikeError, fallback: string): s
   const code = error?.code ?? "";
   const message = (error?.message ?? "").toLowerCase();
 
+  if (message.includes("duplicate_active_adult_indexed_matrix")) {
+    return "This tour already has an active adult-indexed pricing matrix. Only one active matrix is allowed per tour.";
+  }
   if (code === "23505" || message.includes("already been registered") || message.includes("duplicate")) {
     return "A record with this unique value already exists.";
   }

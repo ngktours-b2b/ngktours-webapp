@@ -7,6 +7,9 @@ import "@/styles/categories/packages/package-card.css";
 
 import { PageSectionsRenderer } from "@/components/storefront/PageSectionsRenderer";
 import { TourCard } from "@/components/tours/TourCard";
+import type { FeaturedTourCard } from "@/data/mock/featuredTourCards";
+import { loadCanViewStorefrontPrices } from "@/lib/auth/load-can-view-storefront-prices";
+import type { PublicFeaturedTourCard } from "@/lib/catalog/public-cards";
 import { loadCmsDestinations } from "@/lib/cms/media";
 import { defaultSectionsForSlug } from "@/lib/cms/pages/default-layouts";
 import { loadPublishedPageLayout } from "@/lib/cms/pages/load-published-page";
@@ -14,6 +17,11 @@ import { isDestinationType } from "@/lib/cms/tours-master-validation";
 import { getOptionalSupabasePublicEnv } from "@/lib/env";
 import { getRequestLocale } from "@/lib/i18n/request-locale";
 import { createOptionalSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  attachReferencePricesToFeaturedCards,
+  collectFeaturedCardTourIds,
+} from "@/lib/tours/attach-card-reference-prices";
+import { loadTourCardReferencePrices } from "@/lib/tours/load-tour-card-reference-prices";
 import { loadPublishedCmsTours } from "@/lib/tours/load-published-tours";
 import {
   adaptPublishedTourToFeaturedCard,
@@ -128,14 +136,32 @@ export default async function DestinationDetailPage({ params }: PageProps) {
   );
   const scopeIds = collectDescendantIds(destination.id, allActiveDestinations);
 
-  const destinationTourCards =
+  const canViewPrices = await loadCanViewStorefrontPrices();
+  const publicDestinationCards =
     publishedToursResult.status === "ok"
       ? selectCatalogRepresentativeTours(
           publishedToursResult.tours.filter(
-            (tour) => tour.destination && scopeIds.has(tour.destination.id),
+            (row) => row.destination && scopeIds.has(row.destination.id),
           ),
         ).map((tour) => adaptPublishedTourToFeaturedCard(tour, requestLocale.locale))
       : [];
+
+  let destinationTourCards: Array<FeaturedTourCard | PublicFeaturedTourCard> =
+    publicDestinationCards.map((card) => ({
+      ...card,
+      isMockPricing: false,
+    }));
+
+  if (canViewPrices && publicDestinationCards.length > 0) {
+    const tourIds = collectFeaturedCardTourIds(publicDestinationCards);
+    if (tourIds.length > 0) {
+      const priceMap = await loadTourCardReferencePrices(supabase, tourIds);
+      destinationTourCards = attachReferencePricesToFeaturedCards(
+        publicDestinationCards,
+        priceMap,
+      );
+    }
+  }
 
   return (
     <>

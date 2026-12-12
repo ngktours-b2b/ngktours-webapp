@@ -110,6 +110,39 @@ export function buildLocaleSwitchPathname(options: {
   });
 }
 
+function normalizeSearch(search: string | undefined): string {
+  if (!search) return "";
+  if (search === "?") return "";
+  return search.startsWith("?") ? search : `?${search}`;
+}
+
+function normalizeHash(hash: string | undefined): string {
+  if (!hash) return "";
+  if (hash === "#") return "";
+  return hash.startsWith("#") ? hash : `#${hash}`;
+}
+
+/**
+ * Build a full language-switch href (pathname + query + hash) without
+ * duplicating locale prefixes. Default English stays unprefixed.
+ */
+export function buildLocaleSwitchHref(options: {
+  currentPathname: string;
+  nextLocale: string;
+  defaultLocale?: string;
+  enabledLocales: readonly string[];
+  search?: string;
+  hash?: string;
+}): string {
+  const pathname = buildLocaleSwitchPathname({
+    currentPathname: options.currentPathname,
+    nextLocale: options.nextLocale,
+    defaultLocale: options.defaultLocale,
+    enabledLocales: options.enabledLocales,
+  });
+  return `${pathname}${normalizeSearch(options.search)}${normalizeHash(options.hash)}`;
+}
+
 /** Reserved first segments that must never be treated as locale prefixes. */
 export const NON_LOCALE_ROOT_SEGMENTS = new Set([
   "cmsadmin",

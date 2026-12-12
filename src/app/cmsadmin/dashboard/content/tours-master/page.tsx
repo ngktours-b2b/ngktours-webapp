@@ -7,6 +7,7 @@ import { loadTourMasterDataAdmin } from "@/lib/cms/tours-master-loader";
 import { canManageCmsTourMasterData } from "@/lib/cms/tours-master-permissions";
 import { loadStorefrontLocaleCatalog } from "@/lib/i18n/load-storefront-locales";
 import { getCachedSupabaseServerClient } from "@/lib/supabase/server";
+import { loadTourManagerSettings } from "@/lib/tours/tour-manager-settings";
 
 export const metadata: Metadata = {
   title: "Tours Setting",
@@ -24,11 +25,13 @@ export default async function CmsToursMasterDataPage() {
   }
 
   const supabase = await getCachedSupabaseServerClient();
-  const [masterResult, destinationsResult, localeCatalog] = await Promise.all([
-    loadTourMasterDataAdmin(supabase),
-    loadAllCmsDestinations(supabase),
-    loadStorefrontLocaleCatalog(),
-  ]);
+  const [masterResult, destinationsResult, localeCatalog, tourManagerSettings] =
+    await Promise.all([
+      loadTourMasterDataAdmin(supabase),
+      loadAllCmsDestinations(supabase),
+      loadStorefrontLocaleCatalog(),
+      loadTourManagerSettings(supabase),
+    ]);
 
   return (
     <ToursMasterDataClient
@@ -36,6 +39,8 @@ export default async function CmsToursMasterDataPage() {
       destinations={destinationsResult.destinations}
       languages={localeCatalog.languages}
       migrationPending={masterResult.migrationPending}
+      tourCardReferencePaxTier={tourManagerSettings.tourCardReferencePaxTier}
+      tourManagerSettingsMigrationPending={tourManagerSettings.migrationPending}
     />
   );
 }

@@ -8,6 +8,7 @@ import type {
   UpsertCancellationPolicyWindowInput,
   UpsertTourPricingLevelInput,
 } from "@/types/booking-engine";
+import { MAX_TOUR_PRICING_LEVELS } from "@/types/booking-engine";
 import {
   isValidIanaTimezone,
   isValidIsoDate,
@@ -32,6 +33,8 @@ export const DEFAULT_TOUR_PRICING_OVERRIDE_SETTINGS: TourPricingOverrideSettings
     priceAdjustments: [],
     discount: null,
     extras: [],
+    cardReferencePaxTierOverrideEnabled: false,
+    cardReferencePaxTier: null,
   };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -160,12 +163,35 @@ export function parseTourPricingOverrideSettings(
     }
   }
 
+  const cardReferencePaxTierOverrideEnabled =
+    obj.cardReferencePaxTierOverrideEnabled === true;
+
+  let cardReferencePaxTier: number | null = null;
+  if (
+    obj.cardReferencePaxTier !== null &&
+    obj.cardReferencePaxTier !== undefined &&
+    obj.cardReferencePaxTier !== ""
+  ) {
+    const tier = Number(obj.cardReferencePaxTier);
+    if (
+      Number.isInteger(tier) &&
+      tier >= 1 &&
+      tier <= MAX_TOUR_PRICING_LEVELS
+    ) {
+      cardReferencePaxTier = tier;
+    }
+  }
+
   return {
     passengerTypes,
     useGlobalAdjustments,
     priceAdjustments: parsedPricing.priceAdjustments,
     discount,
     extras,
+    cardReferencePaxTierOverrideEnabled,
+    cardReferencePaxTier: cardReferencePaxTierOverrideEnabled
+      ? cardReferencePaxTier
+      : null,
   };
 }
 
@@ -611,6 +637,24 @@ export function validateTourPricingSaveInput(
     });
   }
 
+  const cardReferencePaxTierOverrideEnabled =
+    rawOverride.cardReferencePaxTierOverrideEnabled === true;
+  let cardReferencePaxTier: number | null = null;
+  if (cardReferencePaxTierOverrideEnabled) {
+    const tier = Number(rawOverride.cardReferencePaxTier);
+    if (
+      !Number.isInteger(tier) ||
+      tier < 1 ||
+      tier > MAX_TOUR_PRICING_LEVELS
+    ) {
+      return {
+        ok: false,
+        error: `Override Tour Card Reference Pax Tier must be a whole number between 1 and ${MAX_TOUR_PRICING_LEVELS}.`,
+      };
+    }
+    cardReferencePaxTier = tier;
+  }
+
   return {
     ok: true,
     data: {
@@ -628,6 +672,8 @@ export function validateTourPricingSaveInput(
         priceAdjustments,
         discount,
         extras,
+        cardReferencePaxTierOverrideEnabled,
+        cardReferencePaxTier,
       },
       levels,
       cancellationWindows,

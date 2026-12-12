@@ -1184,6 +1184,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      cms_tour_manager_settings: {
+        Row: {
+          id: number;
+          tour_card_reference_pax_tier: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          id?: number;
+          tour_card_reference_pax_tier?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          id?: number;
+          tour_card_reference_pax_tier?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       cms_media_assets: {
         Row: {
           alt_text: string;
@@ -2759,6 +2780,23 @@ export type Database = {
       };
       admin_reset_cms_typography_settings: {
         Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      admin_get_cms_tour_manager_settings: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      admin_upsert_cms_tour_manager_settings: {
+        Args: {
+          p_tour_card_reference_pax_tier: number;
+        };
+        Returns: Json;
+      };
+      storefront_list_tour_card_reference_prices: {
+        Args: {
+          p_tour_ids: string[];
+          p_service_date?: string;
+        };
         Returns: Json;
       };
       cms_validate_search_filter_config: {
